@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>⚔️ Gem Battle</title>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;900&family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=40">
 </head>
 <body>
 
@@ -15,20 +15,13 @@
     <div class="mode-title">⚔️ GEM BATTLE</div>
     <div class="mode-sub">Выбери режим игры</div>
     <div class="mode-cards">
-      <div class="mode-card" onclick="game.startVsAI()">
+      <button type="button" class="mode-card" onclick="game.startVsAI()">
         <div class="mode-card-icon">🤖</div>
-        <div class="mode-card-name">vs AI</div>
-        <div class="mode-card-desc">Сражайся против умного бота</div>
-      </div>
-      <button type="button" class="mode-card mode-test" onclick="game.startTest()">
-        <div class="mode-card-icon">🧪</div>
-        <div class="mode-card-name">Тест</div>
-        <div class="mode-card-desc">Выбери героя и противника</div>
+        <div class="mode-card-name">1 vs 1</div>
       </button>
       <div class="mode-card mode-online" onclick="game.findOnlineOpponent()">
         <div class="mode-card-icon">🌐</div>
         <div class="mode-card-name">Онлайн</div>
-        <div class="mode-card-desc">Играй с другом по сети</div>
       </div>
     </div>
   </div>
@@ -91,14 +84,20 @@
       if(game.mp){game.mp.close();game.mp=null;}
       game._showModeSelect();
     ">← Назад</button>
-    <span id="cs-mode-badge" class="cs-mode-badge">🤖 vs AI</span>
+    <span id="cs-mode-badge" class="cs-mode-badge">1 vs 1</span>
   </div>
   <div class="cs-title">⚔️ GEM BATTLE</div>
-  <p class="cs-sub" id="cs-sub">Выбери своего героя — кликни по карточке</p>
+  <p class="cs-sub" id="cs-sub">Сначала выбери героя, потом противника</p>
   <section id="cs-test-picks" class="cs-test-picks" hidden aria-live="polite">
     <p class="cs-test-line">
-      <span>Герой: <strong id="cs-test-player-name">ещё не выбран</strong></span>
-      <span>Противник: <strong id="cs-test-enemy-name">выбери карточку</strong></span>
+      <span class="cs-pick">
+        Герой: <strong id="cs-test-player-name">ещё не выбран</strong>
+        <button type="button" class="cs-dice-btn" onclick="game.randomizeHero()" aria-label="Случайный герой">🎲</button>
+      </span>
+      <span class="cs-pick">
+        Противник: <strong id="cs-test-enemy-name">выбери карточку</strong>
+        <button type="button" class="cs-dice-btn" onclick="game.randomizeEnemy()" aria-label="Случайный противник">🎲</button>
+      </span>
     </p>
     <div class="cs-test-actions">
       <button type="button" class="cs-back-btn" id="cs-test-change-hero" hidden onclick="game._resetTestHero()">Сменить героя</button>
@@ -111,7 +110,6 @@
 <!-- ══ GAME ARENA ════════════════════════════════════════ -->
 <div id="app" style="display:none">
   <header class="game-header">
-    <h1>⚔️ Gem <span>Battle</span></h1>
     <div class="turn-line" id="turn-line">Ход 1</div>
     <button type="button" id="auto-battle-btn" class="auto-battle-btn" onclick="game.toggleAutoBattle()">⏩ Автобой</button>
   </header>
@@ -127,10 +125,13 @@
       </div>
       <div id="player-stun"       style="display:none" class="stun-badge">💤 Оглушён</div>
       <div id="player-guard"      style="display:none" class="guard-badge">🛡️ Оборона: <span>0</span> хода</div>
+      <div id="player-offense"    style="display:none" class="guard-badge">Аура</div>
       <div id="player-manashield" style="display:none" class="mana-shield-badge">🔮 Щит маны: <span>0</span> хода</div>
       <div id="player-reflect"    style="display:none" class="reflect-badge">🪞 Отражение: <span>0</span> хода</div>
       <div id="player-curse"      style="display:none" class="curse-badge">🩻 Проклятье</div>
       <div id="player-plague"     style="display:none" class="plague-badge">🦠 Чума</div>
+      <div id="player-ignite"     style="display:none" class="ignite-badge">🔥 Воспламенение</div>
+      <div id="player-possess"    style="display:none" class="possess-badge">😈 Одержимость</div>
       <div class="bars">
         <div class="bar-row">
           <div class="bar-meta">HP <span class="val hp-text">200/200</span></div>
@@ -154,20 +155,14 @@
         <div class="skills-title">Навыки</div>
         <div class="passives-row" id="player-passives"></div>
         <div class="skill-btns"   id="player-skills"></div>
+        <div class="aura-block" id="player-auras" hidden></div>
       </div>
     </div>
 
     <!-- CENTER -->
     <div class="center-area">
-      <div id="turn-pill" class="turn-pill your-turn">🎮 Ваш ход!</div>
-      <div id="battle-log" class="battle-log"></div>
       <div id="gem-board" class="gem-board"></div>
-      <div class="gem-legend">
-        <div class="legend-item"><div class="legend-gem gem-sword"><img src="assets/gems/gem-attack.png" alt="⚔️"></div> Урон</div>
-        <div class="legend-item"><div class="legend-gem gem-potion"><img src="assets/gems/gem-health.png" alt="🧪"></div> Лечение</div>
-        <div class="legend-item"><div class="legend-gem gem-crystal"><img src="assets/gems/gem-mana.png" alt="💎"></div> Мана</div>
-        <div class="legend-item"><div class="legend-gem gem-shield"><img src="assets/gems/gem-armor.png" alt="🛡️"></div> Броня</div>
-      </div>
+      <div id="battle-log" class="battle-log" role="log" aria-live="polite" aria-label="Журнал боя"></div>
     </div>
 
     <!-- AI / OPPONENT PANEL -->
@@ -179,10 +174,13 @@
       </div>
       <div id="ai-stun"       style="display:none" class="stun-badge">💤 Оглушён</div>
       <div id="ai-guard"      style="display:none" class="guard-badge">🛡️ Оборона: <span>0</span> хода</div>
+      <div id="ai-offense"    style="display:none" class="guard-badge">Аура</div>
       <div id="ai-manashield" style="display:none" class="mana-shield-badge">🔮 Щит маны: <span>0</span> хода</div>
       <div id="ai-reflect"    style="display:none" class="reflect-badge">🪞 Отражение: <span>0</span> хода</div>
       <div id="ai-curse"      style="display:none" class="curse-badge">🩻 Проклятье</div>
       <div id="ai-plague"     style="display:none" class="plague-badge">🦠 Чума</div>
+      <div id="ai-ignite"     style="display:none" class="ignite-badge">🔥 Воспламенение</div>
+      <div id="ai-possess"    style="display:none" class="possess-badge">😈 Одержимость</div>
       <div class="bars">
         <div class="bar-row">
           <div class="bar-meta">HP <span class="val hp-text">200/200</span></div>
@@ -206,6 +204,7 @@
         <div class="skills-title">Навыки</div>
         <div class="passives-row" id="ai-passives"></div>
         <div class="skill-btns"   id="ai-skills"></div>
+        <div class="aura-block" id="ai-auras" hidden></div>
       </div>
     </div>
 
@@ -228,8 +227,8 @@
   </div>
 </div>
 
-<script src="game-config.js?v=20"></script>
-<script src="multiplayer.js?v=20"></script>
-<script src="script.js?v=20"></script>
+<script src="game-config.js?v=39"></script>
+<script src="multiplayer.js?v=39"></script>
+<script src="script.js?v=39"></script>
 </body>
 </html>

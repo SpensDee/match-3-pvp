@@ -64,10 +64,10 @@ window.GAME_CONFIG = {
 
     knight: {
       name: 'Рыцарь', portrait: 'assets/classes/knight.png', color: '#60a8e0',
-      desc: 'Непробиваемый воин. Превращает урон в броню и контратакует атакующих.',
+      desc: 'Держит удар щитом и отвечает контратакой. На грани смерти может устоять.',
       stats:    { maxHp: 390, damage: 14, maxMana: 80 },
-      passives: ['ironWill', 'counterBlock', 'lastStand'],
-      actives:  ['guardedStrike', 'shieldBash'],
+      passives: ['block', 'counterBlock', 'lastStand'],
+      actives:  ['guardedStrike', 'auraAttack', 'auraDefense'],
     },
 
     mage: {
@@ -102,6 +102,14 @@ window.GAME_CONFIG = {
       actives:  ['burnSwords'],
     },
 
+    demon: {
+      name: 'Демон', portrait: 'assets/classes/demon.png', color: '#ff5a1a',
+      desc: 'Пламенный демон. Жжёт врага, воспламеняет ударами, принимает чужой облик и может овладеть противником.',
+      stats:    { maxHp: 380, damage: 20, maxMana: 300 },
+      passives: ['hellPresence', 'fireSword'],
+      actives:  ['mirrorForm', 'possess'],
+    },
+
   },
 
   /* ── PASSIVES ───────────────────────────────────── */
@@ -119,6 +127,20 @@ window.GAME_CONFIG = {
       desc: 'Руны атаки имеют 20% шанс нанести ×1.5 урона',
       critChance: 0.20,
       critPower:  1.5,
+      cooldown: 0,
+    },
+
+    // ── Демон ──
+    hellPresence: {
+      name: 'Адское присутствие', icon: '🔥',
+      desc: 'Каждый ход противник получает урон от огня',
+      cooldown: 0,
+    },
+    fireSword: {
+      name: 'Огненный меч', icon: '🗡️',
+      desc: 'Удары рунами атаки с шансом 50% воспламеняют противника на 4 хода. Стаки суммируются бесконечно, каждый стак наносит базовый урон демона. Новое наложение не обновляет время старых стаков',
+      igniteChance: 0.5,
+      turns: 4,
       cooldown: 0,
     },
 
@@ -162,19 +184,26 @@ window.GAME_CONFIG = {
       armorFromDamage: 0.50,
       cooldown: 0,
     },
-    counterBlock: {
-      name: 'Контратака', icon: '⚔️',
-      desc: '20% шанс заблокировать 50% урона с рун и ударить в ответ ×3 урона',
+    block: {
+      name: 'Блок', icon: '🛡️',
+      desc: 'С шансом 25% блокирует 50% урона',
       chance:     0.25,
       blockPower: 0.50,
       cooldown: 0,
     },
+    counterBlock: {
+      name: 'Контратака', icon: '⚔️',
+      desc: 'С шансом 25% контратакует, сила контратаки равна 3 рунам атаки',
+      chance:     0.25,
+      gems:       3,
+      cooldown: 0,
+    },
     lastStand: {
       name: 'Последний рубеж', icon: '🏰',
-      desc: 'Если урон превышает броню и HP, с шансом 75% остаётся 1 HP',
+      desc: 'С шансом 75% выжывает после получения смертельного урона с 1 HP',
       chance: 0.75,
       surviveHp: 1,
-      cooldown: 0,
+      cooldown: 1,
     },
 
     // ── Чернокнижник ──
@@ -228,6 +257,22 @@ window.GAME_CONFIG = {
   /* ── ACTIVE SKILLS ──────────────────────────────── */
   SKILLS: {
 
+    // ── Демон ──
+    mirrorForm: {
+      name: '🎭 Мимикрия', manaCost: 100,
+      desc: 'Принимает пассивки, навыки и портрет противника. Свои статы сохраняются, свои пассивки отключаются. Откаты навыков не сбрасываются. Повторное нажатие возвращает свой облик. Откат: 4 хода',
+      action: 'MIRROR_FORM',
+      params: {},
+      cooldown: 4,
+    },
+    possess: {
+      name: '😈 Одержимость', manaCost: 80,
+      desc: 'На 3 хода противника тот, кто играет за демона, ходит и за врага. Откат: 6 ходов',
+      action: 'POSSESS',
+      params: { turns: 3 },
+      cooldown: 6,
+    },
+
     // ── Берсерк ──
     burnSwords: {
       name: '🔥 Жажда крови', manaCost: 60,
@@ -239,18 +284,18 @@ window.GAME_CONFIG = {
 
     // ── Вампир ──
     vampirism: {
-      name: '🩸 Вампиризм', manaCost: 70,
+      name: '🩸 Вампиризм', manaCost: 40,
       desc: 'Похищает 30% текущего HP у противника',
       action: 'DRAIN_HP',
       params: { drainRatio: 0.30 },
-      cooldown: 0,
+      cooldown: 2,
     },
     lifeSwap: {
       name: '🔄 Обмен жизнями', manaCost: 80,
       desc: 'Обменивается процентами HP с противником',
       action: 'LIFE_SWAP',
       params: {},
-      cooldown: 0,
+      cooldown: 4,
     },
 
     // ── Паладин ──
@@ -272,17 +317,26 @@ window.GAME_CONFIG = {
     // ── Рыцарь ──
     guardedStrike: {
       name: '🛡️ Глухая оборона', manaCost: 60,
-      desc: 'Следующие 3 хода: контратака на урон с рун срабатывает 100%',
+      desc: 'Следующие 3 хода: Блок и Контратака срабатывают с шансом 100%',
       action: 'GUARD',
       params: { turns: 3 },
-      cooldown: 0,
+      cooldown: 5,
     },
     
-    shieldBash: {
-      name: '⚔️ Удар щитом', manaCost: 40,
-      desc: 'Высвобождает всю накопленную броню, нанося урон равный ей врагу',
-      action: 'SHIELD_BASH',
-      params: {},
+    auraAttack: {
+      name: '⚔️ Аура атаки', manaCost: 0,
+      desc: 'Пока включена, руны брони наносят урон противнику. Переключение — раз за ход',
+      action: 'TOGGLE_AURA',
+      aura: true,
+      params: { aura: 'attack' },
+      cooldown: 0,
+    },
+    auraDefense: {
+      name: '🛡️ Аура защиты', manaCost: 0,
+      desc: 'Пока включена, руны брони дают в два раза больше брони. Переключение — раз за ход',
+      action: 'TOGGLE_AURA',
+      aura: true,
+      params: { aura: 'defense' },
       cooldown: 0,
     },
 
@@ -299,7 +353,7 @@ window.GAME_CONFIG = {
       desc: 'На 3 хода отражает весь входящий урон обратно без повреждений для себя',
       action: 'DAMAGE_REFLECT',
       params: { turns: 3 },
-      cooldown: 0,
+      cooldown: 6,
     },
     soulDrain: {
       name: '💀 Вытягивание души', manaCost: 55,
@@ -329,7 +383,7 @@ window.GAME_CONFIG = {
       desc: 'Взрывает ВСЕ руны на поле — каждая даёт свой обычный эффект',
       action: 'ARMAGEDDON',
       params: {},
-      cooldown: 0,
+      cooldown: 3,
     },
 
     // ── Рыцарь Смерти ──
@@ -352,6 +406,7 @@ window.GAME_CONFIG = {
     mage:        { name: 'Маг',            portrait: 'assets/classes/mage.png' },
     warlock:     { name: 'Чернокнижник',   portrait: 'assets/classes/warlock.png' },
     deathKnight: { name: 'Рыцарь Смерти',  portrait: 'assets/classes/death-kniight.png' },
+    demon:       { name: 'Демон',          portrait: 'assets/classes/demon.png' },
   },
 
 };

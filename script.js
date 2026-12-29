@@ -87,6 +87,7 @@ class Character {
     this.blockChance = merged.blockChance;
     this.blockPower  = merged.blockPower;
     this.regen       = merged.regen;
+    this._lastRegen  = 0;
     this.baseArmor   = merged.baseArmor;
     this.tempArmor   = 0;
 
@@ -100,23 +101,45 @@ class Character {
       if(p.dodgeChance !== undefined) this.dodgeChance = p.dodgeChance;
       if(p.critChance  !== undefined) this.critChance  = p.critChance;
       if(p.critPower   !== undefined) this.critPower   = p.critPower;
+      if(p.chance !== undefined && pid === 'block') this.blockChance = p.chance;
+      if(p.blockPower !== undefined && pid === 'block') this.blockPower = p.blockPower;
     }
 
     // Per-turn state counters
     this.stunTurns          = 0;
     this.counterBlockTurns  = 0;
+    this.aura               = null;
+    this.auraToggledThisTurn = false;
     this.manaShieldTurns    = 0;
     this.reflectTurns       = 0;
     this.lastStandTurns     = 0;  // Cooldown for Last Stand (starts at 0 = ready)
     this.lastStandUsedOnce  = false;  // Track if lastStand has been used at least once
     this.skillCooldowns     = {};
     this._skillCdFresh      = new Set();
+    this.passiveCooldowns   = {};
+    this.mimicActive        = false;
+    this.mimicClassId       = null;
+    this.possessTurns       = 0;
+    this.nativePassives     = [...this.passives];
+    this.nativeActives      = [...this.actives];
+    this.nativePortrait     = this.portrait;
+    this.nativeMods         = {
+      critChance: this.critChance, critPower: this.critPower,
+      dodgeChance: this.dodgeChance, blockChance: this.blockChance, blockPower: this.blockPower,
+    };
     this.curse              = null;
     this.plagueStacks       = 0;
     this.plagueTurns        = 0;
     this.plagueLastTick     = 0;
     this.plagueLastShielded = 0;
     this.plagueLastReflected = 0;
+    this.igniteStacks       = 0;
+    this.igniteDamage       = 0;
+    this.igniteTimers       = [];
+    this.igniteLastStacks   = 0;
+    this.igniteLastTick     = 0;
+    this.igniteLastShielded = 0;
+    this.igniteLastReflected = 0;
     this._revived           = false;
     this._undyingPhase      = null;
 
@@ -141,8 +164,54 @@ class Character {
 
   canUseSkill(skillId){
     const sk = GC.SKILLS[skillId];
-    if(!sk || this.mana < sk.manaCost) return false;
+    if(!sk) return false;
+    if(skillId === 'mirrorForm' && this.mimicActive) return true;
+    if(sk.aura) return !this.auraToggledThisTurn;
+    if(this.mana < sk.manaCost) return false;
     return this.getSkillCooldown(skillId) <= 0;
+  }
+
+  _applyPassiveStats(passives){
+    for(const pid of passives){
+      const p = GC.PASSIVES[pid];
+      if(!p) continue;
+      if(p.dodgeChance !== undefined) this.dodgeChance = p.dodgeChance;
+      if(p.critChance  !== undefined) this.critChance  = p.critChance;
+      if(p.critPower   !== undefined) this.critPower   = p.critPower;
+      if(p.chance !== undefined && pid === 'block') this.blockChance = p.chance;
+      if(p.blockPower !== undefined && pid === 'block') this.blockPower = p.blockPower;
+    }
+  }
+
+  enterMimic(target){
+    const formId = target.classId;
+    const form = GC.CLASSES[formId] || {};
+    this.mimicActive = true;
+    this.mimicClassId = formId;
+    this.passives = [...(form.passives || [])];
+    this.actives = ['mirrorForm', ...(form.actives || [])];
+    this.portrait = target.portrait || form.portrait || this.nativePortrait;
+    this.critChance = this.nativeMods.critChance;
+    this.critPower = this.nativeMods.critPower;
+    this.dodgeChance = this.nativeMods.dodgeChance;
+    this.blockChance = this.nativeMods.blockChance;
+    this.blockPower = this.nativeMods.blockPower;
+    this._applyPassiveStats(this.passives);
+    if(!this.actives.some(id => GC.SKILLS[id]?.aura)) this.aura = null;
+  }
+
+  leaveMimic(){
+    this.mimicActive = false;
+    this.mimicClassId = null;
+    this.passives = [...this.nativePassives];
+    this.actives = [...this.nativeActives];
+    this.portrait = this.nativePortrait;
+    this.critChance = this.nativeMods.critChance;
+    this.critPower = this.nativeMods.critPower;
+    this.dodgeChance = this.nativeMods.dodgeChance;
+    this.blockChance = this.nativeMods.blockChance;
+    this.blockPower = this.nativeMods.blockPower;
+    this.aura = null;
   }
 
   startSkillCooldown(skillId){
@@ -150,6 +219,21 @@ class Character {
     if(!cd) return;
     this.skillCooldowns[skillId] = cd;
     this._skillCdFresh.add(skillId);
+  }
+
+  getPassiveCooldown(passiveId){ return this.passiveCooldowns[passiveId] || 0; }
+
+  canTriggerPassive(passiveId){
+    const cd = GC.PASSIVES[passiveId]?.cooldown ?? 0;
+    if(!cd) return true;
+    return this.getPassiveCooldown(passiveId) <= 0;
+  }
+
+  startPassiveCooldown(passiveId){
+    const cd = GC.PASSIVES[passiveId]?.cooldown;
+    if(!cd) return;
+    this.passiveCooldowns[passiveId] = cd;
+    if(passiveId === 'lastStand') this.lastStandTurns = cd;
   }
 
   /* Full defensive pipeline. Pass attacker for counter-attack. */
@@ -190,26 +274,28 @@ class Character {
     let counter = false;
     let counterDamage = 0;
 
-    // 4. Counter-block (Knight) — only vs rune/sword damage, never vs DoTs or skills
+    // 4. Block + Counter (Knight) — independent rolls; Guard makes both 100%
+    const guardUp = this.counterBlockTurns > 0;
+    const hasBlockPassive = this.passives.includes('block');
     const hasCounterPassive = this.passives.includes('counterBlock');
-    const counterChance = this.counterBlockTurns > 0 ? 1.0
-                        : (hasCounterPassive ? GC.PASSIVES.counterBlock.chance : 0);
+    const blockChance = guardUp && hasBlockPassive ? 1.0 : this.blockChance;
+    const counterChance = guardUp && hasCounterPassive ? 1.0
+                        : (hasCounterPassive ? (GC.PASSIVES.counterBlock.chance ?? 0.25) : 0);
 
-    if(allowCounter && counterChance > 0 && Math.random() < counterChance){
-      const cbPower = GC.PASSIVES.counterBlock?.blockPower ?? 0.50;
-      dmg     = Math.round(dmg * (1 - cbPower));
+    if(blockChance > 0 && Math.random() < blockChance){
+      dmg     = Math.round(dmg * (1 - this.blockPower));
       blocked = true;
+    }
+    if(allowCounter && counterChance > 0 && Math.random() < counterChance){
       counter = true;
       if(attacker){
-        const rawCounter = this.damage * 3;
+        const gems = GC.PASSIVES.counterBlock?.gems ?? 3;
+        const rawCounter = this.damage * gems;
         const postArmor  = Math.max(0, rawCounter - attacker.armor);
         attacker.hp      = Math.max(0, attacker.hp - postArmor);
         if(attacker.hp === 0) attacker.isAlive = false;
         counterDamage    = postArmor;
       }
-    } else if(this.blockChance > 0 && Math.random() < this.blockChance){
-      dmg     = Math.round(dmg * (1 - this.blockPower));
-      blocked = true;
     }
 
     // 5. Armor mitigation — minimum 1 damage always gets through
@@ -262,18 +348,22 @@ class Character {
 
   _resolveLethal(){
     const lastStandCfg = GC.PASSIVES.lastStand || {};
-    if(this.hp === 0 && this.passives.includes('lastStand') && Math.random() < (lastStandCfg.chance ?? 0.75)){
+    if(this.hp === 0 && this.passives.includes('lastStand') && this.canTriggerPassive('lastStand')
+       && Math.random() < (lastStandCfg.chance ?? 0.75)){
       this.hp = Math.max(1, lastStandCfg.surviveHp ?? 1);
       this.isAlive = true;
       this._lastStandUsed = true;
+      this.lastStandUsedOnce = true;
+      this.startPassiveCooldown('lastStand');
     }
     if(this.hp === 0) this.isAlive = false;
-    if(!this.isAlive && this.passives.includes('undying')){
+    if(!this.isAlive && this.passives.includes('undying') && this.canTriggerPassive('undying')){
       const ud = GC.PASSIVES.undying;
       if(Math.random() < ud.chance){
         this.hp       = Math.round(this.maxHp * ud.revivePercent);
         this.isAlive  = true;
         this._revived = true;
+        this.startPassiveCooldown('undying');
         if(ud.oncePerBattle) this.passives = this.passives.filter(p => p !== 'undying');
       }
     }
@@ -299,10 +389,17 @@ class Character {
   tickTurn(opponent = null){
     this._revived = false;
     this._lastStandUsed = false;
+    this.auraToggledThisTurn = false;
+    // Passive cooldowns tick once per own turn, before DoTs can retrigger them.
+    for(const pid of Object.keys(this.passiveCooldowns)){
+      if(this.passiveCooldowns[pid] > 0) this.passiveCooldowns[pid]--;
+    }
+    this.lastStandTurns = this.getPassiveCooldown('lastStand');
+    this._lastRegen = 0;
     if(this.passives.includes('vampRegen')){
-      this.heal(Math.round(this.maxHp * GC.PASSIVES.vampRegen.regenPercent));
+      this._lastRegen = this.heal(Math.round(this.maxHp * GC.PASSIVES.vampRegen.regenPercent));
     } else if(this.regen > 0){
-      this.heal(this.regen);
+      this._lastRegen = this.heal(this.regen);
     }
     this.tempArmor = Math.max(0, this.tempArmor - GC.EFFECTS.armorDecayPerTurn);
     if(this.curse && this.curse.turns > 0){
@@ -325,10 +422,27 @@ class Character {
       this.plagueLastReflected = absorbed.reflected;
       if(this.plagueTurns <= 0){ this.plagueStacks = 0; this.plagueTurns = 0; }
     }
+    this.igniteLastTick = 0;
+    this.igniteLastShielded = 0;
+    this.igniteLastReflected = 0;
+    if(this.igniteTimers.length > 0 && this.igniteDamage > 0){
+      this.igniteStacks = this.igniteTimers.length;
+      this.igniteLastStacks = this.igniteStacks;
+      const igniteDmg = this.igniteDamage * this.igniteStacks;
+      const absorbed  = this.applyDotDamage(igniteDmg, opponent);
+      this.igniteLastTick = absorbed.damage;
+      this.igniteLastShielded = absorbed.shielded;
+      this.igniteLastReflected = absorbed.reflected;
+      this.igniteTimers = this.igniteTimers.map(t => t - 1).filter(t => t > 0);
+      this.igniteStacks = this.igniteTimers.length;
+      if(this.igniteStacks <= 0){
+        this.igniteTimers = [];
+        this.igniteDamage = 0;
+      }
+    }
     if(this.counterBlockTurns > 0) this.counterBlockTurns--;
     if(this.manaShieldTurns   > 0) this.manaShieldTurns--;
     if(this.reflectTurns      > 0) this.reflectTurns--;
-    if(this.lastStandTurns   > 0) this.lastStandTurns--;
     for(const skillId of Object.keys(this.skillCooldowns)){
       if(this._skillCdFresh.has(skillId)) continue;
       if(this.skillCooldowns[skillId] > 0) this.skillCooldowns[skillId]--;
@@ -376,17 +490,20 @@ class Character {
   chooseSkill(opponent){
     const myPct   = this.hp / this.maxHp;
     const ordered = myPct < 0.45
-      ? ['vampirism','lifeSwap','holyLight','guardedStrike','manaShield',
+      ? ['possess','mirrorForm','vampirism','lifeSwap','holyLight','guardedStrike','auraDefense','manaShield',
          'divineStun','curse','damageReflect','soulDrain',
          'burnSwords','graveTouch','gemExplosion','armageddon']
-      : ['burnSwords','graveTouch','armageddon','gemExplosion',
+      : ['possess','mirrorForm','burnSwords','graveTouch','armageddon','gemExplosion',
          'curse','divineStun','damageReflect','soulDrain','vampirism',
-         'guardedStrike','manaShield','lifeSwap','holyLight'];
+         'auraAttack','guardedStrike','manaShield','lifeSwap','holyLight'];
 
     for(const id of ordered){
       if(!this.actives.includes(id)) continue;
       const sk = GC.SKILLS[id];
       if(!sk || !this.canUseSkill(id)) continue;
+      if(sk.aura && this.aura === sk.params.aura) continue;
+      if(id === 'mirrorForm' && this.mimicActive) continue;
+      if(id === 'possess' && this.possessTurns > 0) continue;
       if(id === 'lifeSwap'){
         const theirPct = opponent.hp / opponent.maxHp;
         if(myPct >= theirPct) continue;
@@ -463,37 +580,17 @@ class EffectResolver {
     const grouped = {};
     for(const m of matches) grouped[m.type] = (grouped[m.type]||0) + m.gems.length;
     return Object.entries(grouped)
-      .map(([t,c]) => this._apply(t,c,attacker,defender,cascadeMult))
-      .filter(Boolean);
+      .flatMap(([t,c]) => {
+        const applied = this._apply(t,c,attacker,defender,cascadeMult);
+        if(!applied) return [];
+        return Array.isArray(applied) ? applied : [applied];
+      });
   }
 
   _apply(type, count, atk, def, mult){
     switch(type){
-      case 'sword': {
-        let { raw, crit } = BattleEngine.calcDamage(atk, count);
-        const finalRaw = Math.round(raw * mult);
-        const res      = def.receiveDamage(finalRaw, atk, false, { allowCounter: true });
-        atk.totalDmgDealt += res.damage;
-
-        let vampHeal = 0;
-        if(atk.passives.includes('vampAttackHeal') && res.hitHp && res.damage > 0){
-          vampHeal = atk.heal(Math.round(res.damage * GC.PASSIVES.vampAttackHeal.healRatio));
-        }
-
-        let plagueApplied = false;
-        if(atk.passives.includes('plagueMark') && res.damage > 0){
-          const pm = GC.PASSIVES.plagueMark;
-          def.plagueStacks += count;
-          def.plagueTurns   = pm.turns;
-          plagueApplied = true;
-        }
-
-        return { type, effect:'damage', value:res.damage, crit,
-                 dodged:res.dodged, blocked:res.blocked,
-                 counter:res.counter, counterDamage:res.counterDamage,
-                 vampHeal, shielded:res.shielded,
-                 plagueApplied, revived: def._revived, reflected: res.reflected, lastStand: def._lastStandUsed };
-      }
+      case 'sword':
+        return this._applySwordDamage(atk, def, count, mult, type);
 
       case 'potion': {
         let healAmt = BattleEngine.calcHeal(count) * mult;
@@ -507,8 +604,10 @@ class EffectResolver {
         if(atk.passives.includes('arcaneChanneling'))
           manaGain = Math.round(manaGain * GC.PASSIVES.arcaneChanneling.manaMultiplier);
         let maxManaBonus = 0;
-        if(atk.passives.includes('manaOverflow') && atk.mana >= atk.maxMana){
-          maxManaBonus = Math.round(manaGain * GC.PASSIVES.manaOverflow.overflowRatio);
+        const room = Math.max(0, atk.maxMana - atk.mana);
+        const overflowGain = Math.max(0, manaGain - room);
+        if(atk.passives.includes('manaOverflow') && overflowGain > 0){
+          maxManaBonus = Math.round(overflowGain * GC.PASSIVES.manaOverflow.overflowRatio);
           atk.maxMana += maxManaBonus;
         }
         const v = atk.gainMana(manaGain);
@@ -516,12 +615,51 @@ class EffectResolver {
       }
 
       case 'shield': {
-        const v = Math.round(BattleEngine.calcArmor(count));
+        let v = Math.round(BattleEngine.calcArmor(count));
+        if(atk.aura === 'defense') v *= 2;
         atk.gainTempArmor(v);
-        return { type, effect:'armor', value:v };
+        const armorRes = { type, effect:'armor', value:v };
+        if(atk.aura === 'attack')
+          return [armorRes, this._applySwordDamage(atk, def, count, mult, type)];
+        return armorRes;
       }
     }
     return null;
+  }
+
+  _applySwordDamage(atk, def, count, mult, type){
+    let { raw, crit } = BattleEngine.calcDamage(atk, count);
+    let finalRaw = Math.round(raw * mult);
+    const res      = def.receiveDamage(finalRaw, atk, false, { allowCounter: true });
+    atk.totalDmgDealt += res.damage;
+
+    let vampHeal = 0;
+    if(atk.passives.includes('vampAttackHeal') && res.hitHp && res.damage > 0){
+      vampHeal = atk.heal(Math.round(res.damage * GC.PASSIVES.vampAttackHeal.healRatio));
+    }
+
+    let plagueApplied = false;
+    if(atk.passives.includes('plagueMark') && res.damage > 0){
+      const pm = GC.PASSIVES.plagueMark;
+      def.plagueStacks += count;
+      def.plagueTurns   = pm.turns;
+      plagueApplied = true;
+    }
+
+    let igniteApplied = false;
+    if(atk.passives.includes('fireSword') && !res.dodged && Math.random() < GC.PASSIVES.fireSword.igniteChance){
+      if(!Array.isArray(def.igniteTimers)) def.igniteTimers = [];
+      def.igniteTimers.push(GC.PASSIVES.fireSword.turns);
+      def.igniteStacks = def.igniteTimers.length;
+      def.igniteDamage  = atk.damage;
+      igniteApplied = true;
+    }
+
+    return { type, effect:'damage', value:res.damage, crit,
+             dodged:res.dodged, blocked:res.blocked,
+             counter:res.counter, counterDamage:res.counterDamage,
+             vampHeal, shielded:res.shielded,
+             plagueApplied, igniteApplied, revived: def._revived, reflected: res.reflected, lastStand: def._lastStandUsed };
   }
 }
 
@@ -533,10 +671,26 @@ class SkillExecutor {
   execute(skillId, caster, target, board){
     const sk = GC.SKILLS[skillId];
     if(!sk || !caster.canUseSkill(skillId)) return null;
-    caster.mana -= sk.manaCost;
-    caster.startSkillCooldown(skillId);
+    if(skillId === 'mirrorForm' && caster.mimicActive){
+      caster.leaveMimic();
+      return { action:'MIRROR_FORM', reverted:true, formName: GC.CLASSES[caster.classId]?.name || caster.name };
+    }
+    if(!sk.aura){
+      caster.mana -= sk.manaCost;
+      caster.startSkillCooldown(skillId);
+    }
 
     switch(sk.action){
+
+      case 'MIRROR_FORM': {
+        caster.enterMimic(target);
+        return { action:'MIRROR_FORM', reverted:false, formName: GC.CLASSES[target.classId]?.name || target.name };
+      }
+
+      case 'POSSESS': {
+        caster.possessTurns = sk.params.turns;
+        return { action:'POSSESS', turns: caster.possessTurns };
+      }
 
       case 'BURN_TYPE': {
         const { gemType, damagePerGem } = sk.params;
@@ -587,6 +741,13 @@ class SkillExecutor {
       case 'GUARD': {
         caster.counterBlockTurns += sk.params.turns;
         return { action:'GUARD', turns:sk.params.turns };
+      }
+
+      case 'TOGGLE_AURA': {
+        const next = sk.params.aura;
+        caster.aura = caster.aura === next ? null : next;
+        caster.auraToggledThisTurn = true;
+        return { action:'TOGGLE_AURA', aura:caster.aura, requested:next };
       }
 
       case 'MANA_SHIELD': {
@@ -691,21 +852,6 @@ class SkillExecutor {
         }
 
         return { action:'SOUL_DRAIN', drain };
-      }
-
-      case 'SHIELD_BASH': {
-        const totalArmor = caster.baseArmor + caster.tempArmor;
-        caster.baseArmor = 0;
-        caster.tempArmor = 0;
-        let damage = 0;
-        let reflected = 0;  // FIX: declare outside if-block to avoid ReferenceError
-        if(totalArmor > 0){
-          const res = target.receiveDamage(totalArmor, caster);
-          damage = res.damage;
-          reflected = res.reflected;
-          caster.totalDmgDealt += damage;
-        }
-        return { action:'SHIELD_BASH', armorSpent:totalArmor, damage, reflected };
       }
 
       case 'EXPLODE_RANDOM': {
@@ -885,7 +1031,7 @@ class UIRenderer {
         const parts = sk.name.split(' ');
         const icon  = parts.length > 1 ? parts[0] : '✨';
         const name  = parts.length > 1 ? parts.slice(1).join(' ') : sk.name;
-        return `<div class="cs-active"><div class="cs-skill-icon">${icon}</div><div class="cs-skill-info"><div class="cs-skill-title-row"><b>${name}</b><span class="cs-mana-cost">💙${sk.manaCost}</span></div><div class="cs-skill-desc">${sk.desc}</div></div></div>`;
+        return `<div class="cs-active${sk.aura ? ' cs-aura' : ''}"><div class="cs-skill-icon">${icon}</div><div class="cs-skill-info"><div class="cs-skill-title-row"><b>${name}</b><span class="cs-mana-cost">${sk.aura ? 'Аура' : `💙${sk.manaCost}`}</span></div><div class="cs-skill-desc">${sk.desc}</div></div></div>`;
       }).join('');
 
       card.innerHTML = `
@@ -913,11 +1059,22 @@ class UIRenderer {
       card.addEventListener('click', ()=>this._selectClass(classId));
       container.appendChild(card);
     }
+    if(this.game.mode !== 'online'){
+      const dice = document.createElement('button');
+      dice.type = 'button';
+      dice.className = 'cs-card cs-random';
+      dice.innerHTML = `
+        <div class="cs-random-icon" aria-hidden="true">🎲</div>
+        <div class="cs-random-name">Случайный</div>
+        <div class="cs-random-desc">Нажми кость — бой сразу начнётся со случайным героем и противником</div>`;
+      dice.addEventListener('click', ()=>this.game.startRandomBattle());
+      container.appendChild(dice);
+    }
     this.game._refreshTestSelectUI();
   }
 
   _selectClass(classId){
-    if(this.game.mode === 'test'){
+    if(this.game.mode !== 'online'){
       this.game._handleTestClassClick(classId);
       return;
     }
@@ -942,7 +1099,10 @@ class UIRenderer {
     const cls = GC.CLASSES[char.classId] || {};
     el.querySelector('.char-portrait').innerHTML   = char.portrait ? `<img src="${char.portrait}" alt="${char.name}">` : '';
     el.querySelector('.char-name').textContent       = char.name;
-    el.querySelector('.char-class-label').textContent= cls.name || '';
+    el.querySelector('.char-class-label').textContent= char.mimicActive
+      ? `Облик: ${GC.CLASSES[char.mimicClassId]?.name || cls.name || ''}`
+      : (cls.name || '');
+    el.classList.toggle('is-mimic', !!char.mimicActive);
 
     const displayHp = char._undyingPhase === 'dying' ? 0 : char.hp;
     el.querySelector('.hp-text').textContent    = `${displayHp}/${char.maxHp}`;
@@ -969,7 +1129,9 @@ class UIRenderer {
       passRow.innerHTML = char.passives.map(pid=>{
         const p = GC.PASSIVES[pid];
         if(!p) return '';
-        return `<div class="passive-chip">${p.icon}${battleTipHtml(p.name, p.desc, p.cooldown ?? 0)}</div>`;
+        const left = char.getPassiveCooldown(pid);
+        const leftHtml = left > 0 ? `<span class="passive-cd">${left}</span>` : '';
+        return `<div class="passive-chip">${p.icon}${leftHtml}${battleTipHtml(p.name, p.desc, p.cooldown ?? 0)}</div>`;
       }).join('');
     }
 
@@ -978,6 +1140,15 @@ class UIRenderer {
 
     const guardEl = document.getElementById(`${side}-guard`);
     if(guardEl){ guardEl.style.display = char.counterBlockTurns > 0 ? 'block' : 'none'; guardEl.innerHTML = `🛡️ Оборона: <span>${char.counterBlockTurns}</span> хода`; }
+
+    const offenseEl = document.getElementById(`${side}-offense`);
+    if(offenseEl){
+      const auraLabel = char.aura === 'attack' ? '⚔️ Аура атаки'
+                      : char.aura === 'defense' ? '🛡️ Аура защиты'
+                      : '';
+      offenseEl.style.display = auraLabel ? 'block' : 'none';
+      offenseEl.textContent = auraLabel;
+    }
 
     const shieldEl = document.getElementById(`${side}-manashield`);
     if(shieldEl){ shieldEl.style.display = char.manaShieldTurns > 0 ? 'block' : 'none'; shieldEl.innerHTML = `🔮 Щит маны: <span>${char.manaShieldTurns}</span> хода`; }
@@ -999,8 +1170,33 @@ class UIRenderer {
       if(hasPlague) plagueEl.innerHTML = `🦠 Чума ×${char.plagueStacks} (${char.plagueTurns} ход)`;
     }
 
+    const igniteEl = document.getElementById(`${side}-ignite`);
+    if(igniteEl){
+      const timers = Array.isArray(char.igniteTimers) ? char.igniteTimers : [];
+      const hasIgnite = timers.length > 0;
+      igniteEl.style.display = hasIgnite ? 'block' : 'none';
+      if(hasIgnite){
+        const left = [...timers].sort((a,b)=>b-a).join('/');
+        igniteEl.innerHTML = `🔥 Воспламенение ×${timers.length} (−${char.igniteDamage * timers.length} HP/ход, ${left} хода)`;
+      }
+    }
+
+    const possessEl = document.getElementById(`${side}-possess`);
+    if(possessEl){
+      const hasPossess = char.possessTurns > 0;
+      possessEl.style.display = hasPossess ? 'block' : 'none';
+      if(hasPossess) possessEl.innerHTML = `😈 Одержимость: ${turnsLabel(char.possessTurns)}`;
+    }
+
     if(side === 'player') this._renderPlayerSkills(char);
     else this._renderAiSkillsReadonly(char);
+    this._renderAuras(side, char, this.game._humanSide() === side);
+  }
+
+  _auraShort(sk){
+    return sk.params?.aura === 'defense'
+      ? { icon:'🛡️', label:'Защита' }
+      : { icon:'⚔️', label:'Атака' };
   }
 
   _renderPlayerSkills(char){
@@ -1009,18 +1205,22 @@ class UIRenderer {
     el.innerHTML = '';
     for(const skillId of char.actives){
       const sk = GC.SKILLS[skillId];
-      if(!sk) continue;
-      const hasMana = char.mana >= sk.manaCost;
-      const skillUsed = this.game._usedSkillsThisTurn.has(skillId);
-      const cd = char.getSkillCooldown(skillId);
-      const canUse  = hasMana && !skillUsed && cd <= 0 && this.game.playerTurn && !this.game.animating && char.stunTurns === 0 && !this.game.autoBattle;
-      const parts   = sk.name.split(' ');
+      if(!sk || sk.aura) continue;
+      const reverting = skillId === 'mirrorForm' && char.mimicActive;
+      const manaCost = reverting ? 0 : sk.manaCost;
+      const hasMana = char.mana >= manaCost;
+      const skillUsed = this.game._usedSkillsThisTurn.has(skillId) && !reverting;
+      const cd = reverting ? 0 : char.getSkillCooldown(skillId);
+      const canUse  = hasMana && !skillUsed && cd <= 0 && this.game._humanSide() === 'player' && !this.game.animating && char.stunTurns === 0 && !this.game.autoBattle && !(skillId === 'possess' && this.game.mode === 'online');
+      const label   = reverting ? '🔥 Вернуть облик' : sk.name;
+      const parts   = label.split(' ');
       const icon    = parts.length > 1 ? parts[0] : '✨';
-      const name    = parts.length > 1 ? parts.slice(1).join(' ') : sk.name;
+      const name    = parts.length > 1 ? parts.slice(1).join(' ') : label;
       const btn     = document.createElement('button');
+      btn.type = 'button';
       btn.className = `skill-btn${hasMana && !skillUsed && cd <= 0 ? ' ready' : ' not-ready'}`;
       btn.disabled  = !canUse;
-      btn.innerHTML = `<div class="sk-icon">${icon}</div><span class="sk-cost">💙${sk.manaCost}</span>${cd > 0 ? `<span class="sk-cd">${cd}</span>` : ''}`;
+      btn.innerHTML = `<div class="sk-icon">${icon}</div><span class="sk-cost">💙${manaCost}</span>${cd > 0 ? `<span class="sk-cd">${cd}</span>` : ''}`;
       btn.addEventListener('click', ()=>{ SFX.play('skill'); this.game.useSkill(skillId); });
       const wrap = document.createElement('div');
       wrap.className = 'skill-btn-wrap';
@@ -1036,16 +1236,24 @@ class UIRenderer {
     el.innerHTML = '';
     for(const skillId of char.actives){
       const sk = GC.SKILLS[skillId];
-      if(!sk) continue;
-      const hasMana = char.mana >= sk.manaCost;
-      const cd = char.getSkillCooldown(skillId);
-      const parts   = sk.name.split(' ');
+      if(!sk || sk.aura) continue;
+      const reverting = skillId === 'mirrorForm' && char.mimicActive;
+      const manaCost = reverting ? 0 : sk.manaCost;
+      const hasMana = char.mana >= manaCost;
+      const cd = reverting ? 0 : char.getSkillCooldown(skillId);
+      const interactive = this.game._humanSide() === 'ai';
+      const skillUsed = this.game._usedSkillsThisTurn.has(skillId) && !reverting;
+      const canUse = interactive && hasMana && !skillUsed && cd <= 0 && !this.game.animating && char.stunTurns === 0 && !this.game.autoBattle && !(skillId === 'possess' && this.game.mode === 'online');
+      const label   = reverting ? '🔥 Вернуть облик' : sk.name;
+      const parts   = label.split(' ');
       const icon    = parts.length > 1 ? parts[0] : '✨';
-      const name    = parts.length > 1 ? parts.slice(1).join(' ') : sk.name;
+      const name    = parts.length > 1 ? parts.slice(1).join(' ') : label;
       const btn     = document.createElement('button');
-      btn.className = `skill-btn${hasMana && cd <= 0 ? ' ready' : ' not-ready'}`;
-      btn.disabled  = true;
-      btn.innerHTML = `<div class="sk-icon">${icon}</div><span class="sk-cost">💙${sk.manaCost}</span>${cd > 0 ? `<span class="sk-cd">${cd}</span>` : ''}`;
+      btn.type = 'button';
+      btn.className = `skill-btn${(interactive ? canUse || (hasMana && cd <= 0 && !skillUsed) : hasMana && cd <= 0) ? ' ready' : ' not-ready'}`;
+      btn.disabled  = !canUse;
+      btn.innerHTML = `<div class="sk-icon">${icon}</div><span class="sk-cost">💙${manaCost}</span>${cd > 0 ? `<span class="sk-cd">${cd}</span>` : ''}`;
+      if(interactive) btn.addEventListener('click', ()=>{ SFX.play('skill'); this.game.useSkill(skillId); });
       const wrap = document.createElement('div');
       wrap.className = 'skill-btn-wrap';
       wrap.innerHTML = battleTipHtml(name, sk.desc, sk.cooldown ?? 0);
@@ -1054,11 +1262,66 @@ class UIRenderer {
     }
   }
 
+  _renderAuras(side, char, interactive){
+    const el = document.getElementById(`${side}-auras`);
+    if(!el) return;
+    const auraIds = char.actives.filter(id => GC.SKILLS[id]?.aura);
+    if(!auraIds.length){
+      el.innerHTML = '';
+      el.hidden = true;
+      return;
+    }
+    el.hidden = false;
+    const locked = interactive
+      ? (char.auraToggledThisTurn || this.game._humanSide() !== side || this.game.animating || char.stunTurns > 0 || this.game.autoBattle)
+      : true;
+    const canUse = interactive && !locked;
+    el.innerHTML = '';
+
+    const title = document.createElement('div');
+    title.className = 'aura-title';
+    title.textContent = 'Стойки';
+    el.appendChild(title);
+
+    const toggle = document.createElement('div');
+    toggle.className = `aura-toggle${char.aura ? ` is-${char.aura}` : ''}${locked && interactive ? ' is-locked' : ''}`;
+    toggle.setAttribute('role', 'group');
+    toggle.setAttribute('aria-label', 'Стойки');
+
+    const thumb = document.createElement('div');
+    thumb.className = 'aura-toggle-thumb';
+    thumb.setAttribute('aria-hidden', 'true');
+    toggle.appendChild(thumb);
+
+    for(const skillId of auraIds){
+      const sk = GC.SKILLS[skillId];
+      const on = char.aura === sk.params.aura;
+      const { icon, label } = this._auraShort(sk);
+      const parts = sk.name.split(' ');
+      const name  = parts.length > 1 ? parts.slice(1).join(' ') : sk.name;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `aura-side aura-${sk.params.aura}${on ? ' is-on' : ''}`;
+      btn.disabled = !canUse;
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.innerHTML = `<span class="aura-side-icon">${icon}</span><span class="aura-side-label">${label}</span>`;
+      if(interactive){
+        btn.addEventListener('click', ()=>{ SFX.play('skill'); this.game.useSkill(skillId); });
+      }
+      const wrap = document.createElement('div');
+      wrap.className = 'aura-side-wrap';
+      wrap.innerHTML = battleTipHtml(name, sk.desc, sk.cooldown ?? 0);
+      wrap.prepend(btn);
+      toggle.appendChild(wrap);
+    }
+    el.appendChild(toggle);
+  }
+
   renderBoard(movedCells=null){
     const boardEl = document.getElementById('gem-board');
     if(!boardEl) return;
     boardEl.innerHTML = '';
-    const canClick = this.game.playerTurn && !this.game.animating && this.game.player.stunTurns === 0 && !this.game.autoBattle;
+    const canClick = !!this.game._humanSide() && !this.game.animating && !this.game.autoBattle;
     for(let r=0;r<GC.BOARD_SIZE;r++){
       for(let c=0;c<GC.BOARD_SIZE;c++){
         const gem   = this.game.board.grid[r][c];
@@ -1086,7 +1349,7 @@ class UIRenderer {
   }
 
   _onGemClick(r,c){
-    if(!this.game.playerTurn || this.game.animating || this.game.player.stunTurns > 0 || this.game.autoBattle) return;
+    if(!this.game._humanSide() || this.game.animating || this.game.autoBattle) return;
     if(!this.selected){ this.selected={r,c}; this.renderBoard(); SFX.play('click'); return; }
     const {r:r1,c:c1} = this.selected;
     const adj = (Math.abs(r-r1)===1 && c===c1) || (r===r1 && Math.abs(c-c1)===1);
@@ -1097,18 +1360,7 @@ class UIRenderer {
   }
 
   updateTurnUI(){
-    const pill = document.getElementById('turn-pill');
     const line = document.getElementById('turn-line');
-    if(!pill) return;
-    if(!this.game.playerTurn){
-      pill.textContent = '🤖 Ход противника…'; pill.className='turn-pill enemy-turn';
-    } else if(this.game.player.stunTurns > 0){
-      pill.textContent = '💤 Вы оглушены!';   pill.className='turn-pill enemy-turn';
-    } else if(this.game.autoBattle){
-      pill.textContent = '⏩ Автобой';         pill.className='turn-pill your-turn';
-    } else {
-      pill.textContent = '🎮 Ваш ход!';        pill.className='turn-pill your-turn';
-    }
     this._syncAutoBattleBtn();
     this._syncTurnHighlight();
     if(line) line.textContent = `Ход ${this.game.turnCount+1}`;
@@ -1135,6 +1387,7 @@ class UIRenderer {
     entry.textContent = msg;
     el.insertBefore(entry, el.firstChild);
     while(el.children.length > 40) el.removeChild(el.lastChild);
+    el.scrollTop = 0;
   }
 
   float(text, side, type){
@@ -1145,6 +1398,21 @@ class UIRenderer {
     el.textContent = text;
     panel.appendChild(el);
     setTimeout(()=>el.remove(), GC.FLOAT_TEXT_MS + 200);
+    if(type === 'damage' || type === 'crit' || type === 'block') this.flashPortrait(side, 'hurt');
+    if(type === 'heal'){
+      const healed = Number((String(text).match(/\+(\d+)/) || [])[1] || 0);
+      if(healed > 0) this.flashPortrait(side, 'heal');
+    }
+  }
+
+  flashPortrait(side, kind){
+    const portrait = document.querySelector(`#${side}-panel .char-portrait`);
+    if(!portrait) return;
+    portrait.classList.remove('is-hurt', 'is-healed');
+    void portrait.offsetWidth;
+    portrait.classList.add(kind === 'heal' ? 'is-healed' : 'is-hurt');
+    clearTimeout(portrait._flashTimer);
+    portrait._flashTimer = setTimeout(()=>portrait.classList.remove('is-hurt', 'is-healed'), 600);
   }
 
   showGameOver(playerWon, turns){
@@ -1199,6 +1467,7 @@ class Game {
     this._undyingTimeout   = null;
     this._undyingPlaying   = false;
     this._undyingDoneQueue = [];
+    this._hellPresenceKey  = null;
     this.autoBattle        = false;
     this._autoTurnTimer    = null;
 
@@ -1234,24 +1503,51 @@ class Game {
     document.getElementById('mode-select').style.display = 'none';
     document.getElementById('char-select').style.display = 'flex';
     const btn   = document.getElementById('cs-start-btn');
-    this._setCharSelectCopy('Выбери своего героя — кликни по карточке', '🤖 vs AI');
+    this._setCharSelectCopy('Сначала выбери героя, потом противника', '1 vs 1');
     if(btn)   btn.textContent   = '⚔️ В бой!';
     this.renderer.renderCharSelect();
     this._refreshTestSelectUI();
   }
 
   startTest(){
-    this.mode   = 'test';
-    this.autoBattle = false;
-    this.myRole = null;
-    this._selectedClass = null;
-    this._selectedEnemyClass = null;
-    this._testPhase = 'player';
-    if(this.mp){ this.mp.close(); this.mp = null; }
-    document.getElementById('mode-select').style.display = 'none';
-    document.getElementById('char-select').style.display = 'flex';
-    this._setCharSelectCopy('Тест: сначала выбери героя', '🧪 Тест');
-    this.renderer.renderCharSelect();
+    this.startVsAI();
+  }
+
+  startRandomBattle(){
+    const ids = Object.keys(GC.CLASSES);
+    if(!ids.length) return;
+    if(this.mode === 'online'){
+      this._selectedClass = ids[Math.floor(Math.random() * ids.length)];
+      this.startBattle();
+      return;
+    }
+    this._selectedClass = ids[Math.floor(Math.random() * ids.length)];
+    this._selectedEnemyClass = ids[Math.floor(Math.random() * ids.length)];
+    this.startBattle();
+  }
+
+  _randomClassId(){
+    const ids = Object.keys(GC.CLASSES);
+    if(!ids.length) return null;
+    return ids[Math.floor(Math.random() * ids.length)];
+  }
+
+  randomizeHero(){
+    if(this.mode === 'online') return;
+    const id = this._randomClassId();
+    if(!id) return;
+    this._selectedClass = id;
+    this._testPhase = 'enemy';
+    this._refreshTestSelectUI();
+  }
+
+  randomizeEnemy(){
+    if(this.mode === 'online') return;
+    const id = this._randomClassId();
+    if(!id) return;
+    this._selectedEnemyClass = id;
+    if(!this._selectedClass) this._testPhase = 'player';
+    else this._testPhase = 'enemy';
     this._refreshTestSelectUI();
   }
 
@@ -1280,7 +1576,7 @@ class Game {
   }
 
   _resetTestHero(){
-    if(this.mode !== 'test') return;
+    if(this.mode === 'online') return;
     this._selectedClass = null;
     this._selectedEnemyClass = null;
     this._testPhase = 'player';
@@ -1289,17 +1585,17 @@ class Game {
 
   _refreshTestSelectUI(){
     const picks = document.getElementById('cs-test-picks');
-    const isTest = this.mode === 'test' && document.getElementById('char-select')?.style.display !== 'none';
-    if(picks) picks.hidden = !isTest;
+    const isLocalPick = this.mode !== 'online' && document.getElementById('char-select')?.style.display !== 'none';
+    if(picks) picks.hidden = !isLocalPick;
 
     document.querySelectorAll('.cs-card').forEach(card=>{
       card.classList.remove('selected', 'picked-hero', 'picked-enemy');
-      if(this.mode !== 'test') return;
+      if(!isLocalPick) return;
       if(card.dataset.class === this._selectedClass) card.classList.add('picked-hero', 'selected');
       if(card.dataset.class === this._selectedEnemyClass) card.classList.add('picked-enemy', 'selected');
     });
 
-    if(!isTest) return;
+    if(!isLocalPick) return;
 
     const playerName = this._selectedClass ? (GC.CLASSES[this._selectedClass]?.name || this._selectedClass) : 'ещё не выбран';
     const enemyName  = this._selectedEnemyClass ? (GC.CLASSES[this._selectedEnemyClass]?.name || this._selectedEnemyClass) : 'выбери карточку';
@@ -1313,11 +1609,11 @@ class Game {
     if(changeBtn) changeBtn.hidden = !this._selectedClass;
 
     if(this._testPhase === 'player' || !this._selectedClass){
-      this._setCharSelectCopy('Тест: сначала выбери героя', '🧪 Тест');
+      this._setCharSelectCopy('Сначала выбери героя, потом противника', '1 vs 1');
     } else if(!this._selectedEnemyClass){
-      this._setCharSelectCopy('Тест: теперь выбери противника', '🧪 Тест');
+      this._setCharSelectCopy('Теперь выбери противника', '1 vs 1');
     } else {
-      this._setCharSelectCopy('Тест: можно сменить выбор и начать бой', '🧪 Тест');
+      this._setCharSelectCopy('Можно сменить выбор и начать бой', '1 vs 1');
     }
   }
 
@@ -1431,7 +1727,7 @@ class Game {
       this.renderer.updateTurnUI();
       if(!this.player.isAlive){ this._endGame(false); return; }
       if(final){ this._endGame(true); return; }
-      this.renderer.log('🎮 Ваш ход!', 'player');
+      this._beginSideTurn('player', ()=>this.renderer.log('🎮 Ваш ход!', 'player'));
       return;
     }
     if(type === 'INSTANT_ACTION'){
@@ -1549,6 +1845,7 @@ class Game {
     this.playerTurn = (this.myRole === 'host');
     this.animating  = false;
     this.turnCount  = 0;
+    this._hellPresenceKey = null;
 
     if(this.myRole === 'host'){
       this.mp.send('START', {
@@ -1567,6 +1864,7 @@ class Game {
     const oppName = oppVar.name || oppCls.name   || oppClassId;
     this.renderer.log(`🌐 Онлайн бой! ${myName} vs ${oppName}`, 'info');
     if(!this.playerTurn) this.renderer.log('⏳ Ход противника — ждём…', 'info');
+    else this._beginSideTurn('player');
   }
 
   _serializeChar(c){
@@ -1579,11 +1877,21 @@ class Game {
       regen:c.regen, baseArmor:c.baseArmor, tempArmor:c.tempArmor,
       passives:[...c.passives], actives:[...c.actives],
       stunTurns:c.stunTurns, counterBlockTurns:c.counterBlockTurns,
+      aura:c.aura, auraToggledThisTurn:!!c.auraToggledThisTurn,
       manaShieldTurns:c.manaShieldTurns, reflectTurns:c.reflectTurns,
       curse:c.curse ? {...c.curse} : null,
       plagueStacks:c.plagueStacks, plagueTurns:c.plagueTurns,
       plagueLastTick:c.plagueLastTick, plagueLastShielded:c.plagueLastShielded, plagueLastReflected:c.plagueLastReflected,
+      igniteStacks:c.igniteStacks, igniteDamage:c.igniteDamage,
+      igniteTimers:[...(c.igniteTimers || [])], igniteLastStacks:c.igniteLastStacks || 0,
+      igniteLastTick:c.igniteLastTick, igniteLastShielded:c.igniteLastShielded, igniteLastReflected:c.igniteLastReflected,
       skillCooldowns:{...(c.skillCooldowns || {})},
+      passiveCooldowns:{...(c.passiveCooldowns || {})},
+      lastStandTurns:c.lastStandTurns || 0,
+      mimicActive:!!c.mimicActive, mimicClassId:c.mimicClassId || null,
+      possessTurns:c.possessTurns || 0,
+      nativePassives:[...(c.nativePassives || [])], nativeActives:[...(c.nativeActives || [])],
+      nativePortrait:c.nativePortrait, nativeMods:c.nativeMods ? {...c.nativeMods} : null,
       isAlive:c.isAlive, totalDmgDealt:c.totalDmgDealt,
     };
   }
@@ -1598,11 +1906,23 @@ class Game {
       regen:s.regen, baseArmor:s.baseArmor, tempArmor:s.tempArmor,
       passives:s.passives, actives:s.actives,
       stunTurns:s.stunTurns, counterBlockTurns:s.counterBlockTurns,
+      aura:s.aura ?? null, auraToggledThisTurn: !!s.auraToggledThisTurn,
       manaShieldTurns:s.manaShieldTurns, reflectTurns:s.reflectTurns,
       curse:s.curse,
       plagueStacks:s.plagueStacks ?? 0, plagueTurns:s.plagueTurns ?? 0,
       plagueLastTick:s.plagueLastTick ?? 0, plagueLastShielded:s.plagueLastShielded ?? 0, plagueLastReflected:s.plagueLastReflected ?? 0,
+      igniteStacks:s.igniteStacks ?? 0, igniteDamage:s.igniteDamage ?? 0,
+      igniteTimers:[...(s.igniteTimers || [])], igniteLastStacks:s.igniteLastStacks ?? 0,
+      igniteLastTick:s.igniteLastTick ?? 0, igniteLastShielded:s.igniteLastShielded ?? 0, igniteLastReflected:s.igniteLastReflected ?? 0,
       skillCooldowns:{...(s.skillCooldowns || {})},
+      passiveCooldowns:{...(s.passiveCooldowns || {})},
+      lastStandTurns:s.lastStandTurns ?? s.passiveCooldowns?.lastStand ?? 0,
+      mimicActive:!!s.mimicActive, mimicClassId:s.mimicClassId || null,
+      possessTurns:s.possessTurns ?? 0,
+      nativePassives:[...(s.nativePassives || c.nativePassives || [])],
+      nativeActives:[...(s.nativeActives || c.nativeActives || [])],
+      nativePortrait:s.nativePortrait || c.nativePortrait,
+      nativeMods:s.nativeMods ? {...s.nativeMods} : c.nativeMods,
       isAlive:s.isAlive, totalDmgDealt:s.totalDmgDealt,
     });
   }
@@ -1620,12 +1940,9 @@ class Game {
 
     const cid = this._selectedClass;
     if(!cid) return;
-    if(this.mode === 'test' && !this._selectedEnemyClass) return;
+    if(!this._selectedEnemyClass) return;
 
-    const pool      = Object.keys(GC.CLASSES).filter(c => c !== cid);
-    const aiClassId = (this.mode === 'test' && this._selectedEnemyClass)
-      ? this._selectedEnemyClass
-      : pool[Math.floor(Math.random() * pool.length)];
+    const aiClassId = this._selectedEnemyClass;
     const aiVar     = GC.ENEMY_VARIANTS[aiClassId] || {};
 
     this.board      = new GemBoard();
@@ -1634,6 +1951,7 @@ class Game {
     this.renderer   = new UIRenderer(this);
     this.playerTurn = true; this.animating = false; this.turnCount = 0;
     this._usedSkillsThisTurn = new Set();
+    this._hellPresenceKey = null;
     this.autoBattle = false;
     this._clearAutoTurnTimer();
 
@@ -1642,6 +1960,7 @@ class Game {
 
     this.renderer.render();
     this.renderer.log(`⚔️ Бой начался! ${GC.CLASSES[cid].name} vs ${aiVar.name||GC.CLASSES[aiClassId].name}`, 'info');
+    this._beginSideTurn('player');
   }
 
   toggleAutoBattle(){
@@ -1719,8 +2038,22 @@ class Game {
     this.playerMove(move.r1, move.c1, move.r2, move.c2);
   }
 
+  _humanSide(){
+    if(this.mode !== 'online' && this.playerTurn && this.ai?.possessTurns > 0) return null;
+    if(this.playerTurn) return this.player?.stunTurns > 0 ? null : 'player';
+    if(this.mode !== 'online' && this.player?.possessTurns > 0) {
+      return this.ai?.stunTurns > 0 ? null : 'ai';
+    }
+    return null;
+  }
+
+  _tickPossession(demon){
+    if(demon?.possessTurns > 0) demon.possessTurns--;
+  }
+
   playerMove(r1,c1,r2,c2){
-    if(!this.playerTurn || this.animating) return;
+    const side = this._humanSide();
+    if(!side || this.animating) return;
     if(this.autoBattle && this._autoTurnTimer) this._clearAutoTurnTimer();
     if(!this.board.trySwap(r1,c1,r2,c2)){
       this.renderer.log('❌ Нет совпадений!','info');
@@ -1729,18 +2062,43 @@ class Game {
     if(this.mode === 'online') this._sendInstantAction('GEM_SWAP', {r1,c1,r2,c2});
     this.animating = true;
     this.renderer.renderBoard();
+    if(side === 'ai'){
+      this._runCascade('ai', this.ai, this.player, 0, ()=>{
+        this._finishPossessedEnemyTurn();
+      });
+      return;
+    }
     this._runCascade('player', this.player, this.ai, 0, ()=>{
       this._afterPlayerTurn();
     });
   }
 
+  _finishPossessedEnemyTurn(){
+    this.ai.onTurnEnd(this.player);
+    if(this.ai._lastRegen > 0) this.renderer.flashPortrait('ai', 'heal');
+    this._logCurseTick(this.player, 'player');
+    this._logCurseTick(this.ai,     'ai');
+    this._logPlagueTick(this.player, 'player');
+    this._logPlagueTick(this.ai,     'ai');
+    this._logIgniteTick(this.player, 'player');
+    this._logIgniteTick(this.ai,     'ai');
+    this._tickPossession(this.player);
+    this.animating = false;
+    this.renderer.render();
+    this._resolveBattleDeaths(()=>this._endAiTurn());
+  }
+
   _afterPlayerTurn(){
     this.player.onTurnEnd(this.ai);
+    if(this.player._lastRegen > 0) this.renderer.flashPortrait('player', 'heal');
+    if(this.ai.possessTurns > 0) this._tickPossession(this.ai);
     this.turnCount++;
     this._logCurseTick(this.ai,     'ai');
     this._logCurseTick(this.player, 'player');
     this._logPlagueTick(this.ai,     'ai');
     this._logPlagueTick(this.player, 'player');
+    this._logIgniteTick(this.ai,     'ai');
+    this._logIgniteTick(this.player, 'player');
     this.renderer.render();
     this._resolveBattleDeaths(()=>{
       if(this.mode === 'online'){
@@ -1754,25 +2112,31 @@ class Game {
   }
 
   useSkill(skillId){
-    if(!this.playerTurn || this.animating || this.player.stunTurns > 0) return;
+    const side = this._humanSide();
+    if(!side || this.animating) return;
     if(this.autoBattle) return;
+    const caster = side === 'player' ? this.player : this.ai;
+    const target = side === 'player' ? this.ai : this.player;
+    if(caster.stunTurns > 0) return;
     const sk = GC.SKILLS[skillId];
-    if(!sk || !this.player.canUseSkill(skillId)) return;
-    if(this._usedSkillsThisTurn.has(skillId)) return;
-    this._usedSkillsThisTurn.add(skillId);
+    if(!sk || !caster.actives.includes(skillId) || !caster.canUseSkill(skillId)) return;
+    if(skillId === 'possess' && this.mode === 'online') return;
+    const reverting = skillId === 'mirrorForm' && caster.mimicActive;
+    if(!sk.aura && this._usedSkillsThisTurn.has(skillId) && !reverting) return;
+    if(!sk.aura) this._usedSkillsThisTurn.add(skillId);
     if(this.mode === 'online') this._sendInstantAction('SKILL', { skillId });
     this.animating = true;
-    const result = this.executor.execute(skillId, this.player, this.ai, this.board);
+    const result = this.executor.execute(skillId, caster, target, this.board);
     if(!result){ this.animating = false; return; }
 
-    this._announceSkillResult(skillId, 'player', result, ()=>{
+    this._announceSkillResult(skillId, side, result, ()=>{
       this.renderer.render();
       this._resolveBattleDeaths(()=>{
       const needsCascade = ['BURN_TYPE','EXPLODE_RANDOM','ARMAGEDDON'].includes(result.action);
       if(needsCascade && result.fallen){
         this.renderer.renderBoard(result.fallen);
         setTimeout(()=>{
-          this._runCascade('player', this.player, this.ai, 0, ()=>{
+          this._runCascade(side, caster, target, 0, ()=>{
             this.animating = false; this.renderer.render();
             this._resolveBattleDeaths();
           });
@@ -1780,7 +2144,7 @@ class Game {
       } else if(result.action === 'CONVERT_HEAL_TO_SWORD'){
         this.renderer.renderBoard();
         setTimeout(()=>{
-          this._runCascade('player', this.player, this.ai, 0, ()=>{
+          this._runCascade(side, caster, target, 0, ()=>{
             this.animating = false;
             this.renderer.render();
             this._resolveBattleDeaths();
@@ -1843,9 +2207,37 @@ class Game {
         this.renderer.float('💤 ОГЛУШЕНИЕ', dSide, 'skill');
         break;
 
+      case 'MIRROR_FORM':
+        if(result.reverted){
+          this.renderer.log(`🔥 ${aName} возвращает свой облик`, 'skill');
+          this.renderer.float(`🔥 СВОЙ ОБЛИК`, aSide, 'skill');
+        } else {
+          this.renderer.log(`🔥 ${aName} принимает облик: ${result.formName}`, 'skill');
+          this.renderer.float(`🔥 ${result.formName}`, aSide, 'skill');
+        }
+        break;
+
+      case 'POSSESS':
+        this.renderer.log(`😈 ${aName} овладевает противником на ${turnsLabel(result.turns)}`, 'skill');
+        this.renderer.float(`😈 ОДЕРЖИМОСТЬ`, aSide, 'skill');
+        break;
+
       case 'GUARD':
         this.renderer.log(`🛡️ Глухая оборона активна на ${result.turns} хода!`, 'armor');
         this.renderer.float(`🛡️ ОБОРОНА`, aSide, 'armor');
+        break;
+
+      case 'TOGGLE_AURA':
+        if(!result.aura){
+          this.renderer.log(`Аура выключена`, 'info');
+          this.renderer.float(`АУРА ВЫКЛ`, aSide, 'skill');
+        } else if(result.aura === 'attack'){
+          this.renderer.log(`⚔️ Аура атаки включена`, 'skill');
+          this.renderer.float(`⚔️ АУРА АТАКИ`, aSide, 'skill');
+        } else {
+          this.renderer.log(`🛡️ Аура защиты включена`, 'skill');
+          this.renderer.float(`🛡️ АУРА ЗАЩИТЫ`, aSide, 'skill');
+        }
         break;
 
       case 'MANA_SHIELD':
@@ -1884,16 +2276,6 @@ class Game {
         }
         break;
       }
-
-      case 'SHIELD_BASH':
-        if(result.armorSpent > 0){
-          this.renderer.log(`⚔️ Удар щитом: потрачено ${result.armorSpent} брони → —${result.damage} урона`, 'crit');
-          this.renderer.float(`⚔️ —${result.damage}`, dSide, 'damage');
-          this.renderer.float(`🛡️ −${result.armorSpent}`, aSide, 'armor');
-        } else {
-          this.renderer.log(`⚔️ Удар щитом: нет брони для удара`, 'info');
-        }
-        break;
 
       case 'EXPLODE_RANDOM':
         this.renderer.log(`💥 Взрыв ${GEM_EMOJI[result.gemType]}! ${result.count} рун сожжено`, 'skill');
@@ -1978,16 +2360,26 @@ class Game {
       return;
     }
     this.playerTurn = false; this.animating = false;
+    this._usedSkillsThisTurn.clear();
     this.renderer.updateTurnUI();
-
-    if(this.ai.stunTurns > 0){
-      this.ai.stunTurns--;
-      this.renderer.log(`💤 ${this.ai.name} оглушён! Пропускает ход (осталось ${this.ai.stunTurns})`, 'stun');
-      this.renderer.renderPanel('ai', this.ai);
-      setTimeout(()=>this._endAiTurn(), 800);
-      return;
-    }
-    setTimeout(()=>this._doAiTurn(), GC.AI_DELAY_MS);
+    this._beginSideTurn('ai', ()=>{
+      if(this.ai.stunTurns > 0){
+        this.ai.stunTurns--;
+        this.renderer.log(`💤 ${this.ai.name} оглушён! Пропускает ход (осталось ${this.ai.stunTurns})`, 'stun');
+        this.renderer.renderPanel('ai', this.ai);
+        if(this.player.possessTurns > 0) this._tickPossession(this.player);
+        setTimeout(()=>this._endAiTurn(), 800);
+        return;
+      }
+      if(this.player.possessTurns > 0){
+        this.renderer.render();
+        this.renderer.updateTurnUI();
+        this.renderer.log(`😈 Вы ходите за ${this.ai.name} (${this.player.possessTurns})`, 'player');
+        if(this.autoBattle) setTimeout(()=>this._doAiTurn(), GC.AI_DELAY_MS);
+        return;
+      }
+      setTimeout(()=>this._doAiTurn(), GC.AI_DELAY_MS);
+    });
   }
 
   _doAiTurn(){
@@ -2029,10 +2421,14 @@ class Game {
     this.renderer.renderBoard();
     this._runCascade('ai', this.ai, this.player, 0, ()=>{
       this.ai.onTurnEnd(this.player);
+      if(this.ai._lastRegen > 0) this.renderer.flashPortrait('ai', 'heal');
       this._logCurseTick(this.player, 'player');
       this._logCurseTick(this.ai,     'ai');
       this._logPlagueTick(this.player, 'player');
       this._logPlagueTick(this.ai,     'ai');
+      this._logIgniteTick(this.player, 'player');
+      this._logIgniteTick(this.ai,     'ai');
+      if(this.player.possessTurns > 0) this._tickPossession(this.player);
       this.renderer.render();
       this._resolveBattleDeaths(()=>this._endAiTurn());
     });
@@ -2075,6 +2471,25 @@ class Game {
       this.renderer.log(`🦠 Чума ×${char.plagueStacks+1}: ${char.name} —${char.plagueLastTick} HP`, 'skill');
       this.renderer.float(`🦠 —${char.plagueLastTick}`, side, 'damage');
       char.plagueLastTick = 0;
+    }
+  }
+
+  _logIgniteTick(char, side){
+    const otherSide = side === 'player' ? 'ai' : 'player';
+    if(char.igniteLastShielded > 0){
+      this.renderer.log(`🔮 Щит маны поглотил воспламенение: −${char.igniteLastShielded} маны`, 'mana');
+      this.renderer.float(`🔮 −${char.igniteLastShielded}`, side, 'mana');
+      char.igniteLastShielded = 0;
+    }
+    if(char.igniteLastReflected > 0){
+      this.renderer.log(`🪞 Воспламенение отражено! —${char.igniteLastReflected} HP`, 'skill');
+      this.renderer.float(`🪞 —${char.igniteLastReflected}`, otherSide, 'damage');
+      char.igniteLastReflected = 0;
+    }
+    if(char.igniteLastTick > 0){
+      this.renderer.log(`🔥 Воспламенение ×${char.igniteLastStacks || char.igniteStacks}: ${char.name} —${char.igniteLastTick} HP`, 'skill');
+      this.renderer.float(`🔥 —${char.igniteLastTick}`, side, 'damage');
+      char.igniteLastTick = 0;
     }
   }
 
@@ -2164,26 +2579,119 @@ class Game {
       return;
     }
     if(this.player.stunTurns > 0){
-      this.player.stunTurns--;
-      this.renderer.log(`💤 Вы оглушены! Пропускаете ход (осталось ${this.player.stunTurns})`, 'stun');
-      this.renderer.renderPanel('player', this.player);
-      this.player.onTurnEnd(this.ai);
-      this.turnCount++;
-      this._logCurseTick(this.player, 'player');
-      this._logCurseTick(this.ai,     'ai');
-      this._logPlagueTick(this.player, 'player');
-      this._logPlagueTick(this.ai,     'ai');
-      this.renderer.render();
-      this.renderer.updateTurnUI();
-      this._usedSkillsThisTurn.clear();
-      this._resolveBattleDeaths(()=>setTimeout(()=>this._startAiTurn(), 800));
+      this.playerTurn = true;
+      this._beginSideTurn('player', ()=>{
+        this.player.stunTurns--;
+        this.renderer.log(`💤 Вы оглушены! Пропускаете ход (осталось ${this.player.stunTurns})`, 'stun');
+        this.renderer.renderPanel('player', this.player);
+        this.player.onTurnEnd(this.ai);
+        if(this.player._lastRegen > 0) this.renderer.flashPortrait('player', 'heal');
+        if(this.ai.possessTurns > 0) this._tickPossession(this.ai);
+        this.turnCount++;
+        this._logCurseTick(this.player, 'player');
+        this._logCurseTick(this.ai,     'ai');
+        this._logPlagueTick(this.player, 'player');
+        this._logPlagueTick(this.ai,     'ai');
+        this._logIgniteTick(this.player, 'player');
+        this._logIgniteTick(this.ai,     'ai');
+        this.renderer.render();
+        this.renderer.updateTurnUI();
+        this._usedSkillsThisTurn.clear();
+        this._resolveBattleDeaths(()=>setTimeout(()=>this._startAiTurn(), 800));
+      });
       return;
     }
     this.playerTurn = true; this.animating = false;
     this._usedSkillsThisTurn.clear();
-    this.renderer.render();
-    this.renderer.log(this.autoBattle ? '⏩ Автобой: ход героя' : '🎮 Ваш ход!', 'player');
-    if(this.autoBattle) this._scheduleAutoPlayerTurn();
+    this._beginSideTurn('player', ()=>{
+      this.renderer.render();
+      if(this.ai.possessTurns > 0){
+        this.renderer.updateTurnUI();
+        this.renderer.log(`😈 ${this.ai.name} ходит за вас (${this.ai.possessTurns})`, 'ai');
+        setTimeout(()=>this._doPossessedPlayerTurn(), GC.AI_DELAY_MS);
+        return;
+      }
+      this.renderer.log(this.autoBattle ? '⏩ Автобой: ход героя' : '🎮 Ваш ход!', 'player');
+      if(this.autoBattle) this._scheduleAutoPlayerTurn();
+    });
+  }
+
+  _doPossessedPlayerTurn(){
+    if(!this.playerTurn || !this.player?.isAlive || !this.ai?.isAlive) return;
+    if(this.player.stunTurns > 0) return;
+    const skillId = this.player.chooseSkill(this.ai);
+    if(skillId){
+      this.animating = true;
+      const result = this.executor.execute(skillId, this.player, this.ai, this.board);
+      if(result){
+        this._announceSkillResult(skillId, 'player', result, ()=>{
+          this.renderer.render();
+          this._resolveBattleDeaths(()=>{
+            const needsCascade = ['BURN_TYPE','EXPLODE_RANDOM','ARMAGEDDON'].includes(result.action);
+            if(needsCascade && result.fallen){
+              this.renderer.renderBoard(result.fallen);
+              setTimeout(()=>{
+                this._runCascade('player', this.player, this.ai, 0, ()=>{
+                  this.animating = false;
+                  this._resolveBattleDeaths(()=>this._doPossessedPlayerGemSwap());
+                });
+              }, GC.GEM_FALL_MS + 100);
+            } else if(result.action === 'CONVERT_HEAL_TO_SWORD'){
+              this.renderer.renderBoard();
+              setTimeout(()=>{
+                this._runCascade('player', this.player, this.ai, 0, ()=>{
+                  this.animating = false;
+                  this._resolveBattleDeaths(()=>this._doPossessedPlayerGemSwap());
+                });
+              }, GC.GEM_FALL_MS + 100);
+            } else {
+              this.animating = false;
+              this._doPossessedPlayerGemSwap();
+            }
+          });
+        });
+        return;
+      }
+      this.animating = false;
+    }
+    this._doPossessedPlayerGemSwap();
+  }
+
+  _doPossessedPlayerGemSwap(){
+    if(!this.playerTurn || !this.player.isAlive || !this.ai.isAlive) return;
+    const move = this.player.chooseBestMove(this.board);
+    if(!move){ this._afterPlayerTurn(); return; }
+    if(!this.board.trySwap(move.r1, move.c1, move.r2, move.c2)){ this._afterPlayerTurn(); return; }
+    this.animating = true;
+    this.renderer.renderBoard();
+    this._runCascade('player', this.player, this.ai, 0, ()=>{
+      this._afterPlayerTurn();
+    });
+  }
+
+  _beginSideTurn(side, continueFn){
+    const victim = side === 'player' ? this.player : this.ai;
+    const demon  = side === 'player' ? this.ai     : this.player;
+    const key = `${this.turnCount}:${side}`;
+    if(this._hellPresenceKey !== key && demon?.passives?.includes('hellPresence') && victim?.isAlive && demon.isAlive){
+      this._hellPresenceKey = key;
+      const raw = demon.damage;
+      const res = victim.receiveDamage(raw, demon);
+      demon.totalDmgDealt += res.damage;
+      const vSide = side;
+      if(res.dodged){
+        this.renderer.log(`💨 ${victim.name} уклонился от адского пламени!`, 'dodge');
+        this.renderer.float('УКЛОН!', vSide, 'dodge');
+      } else {
+        this.renderer.log(`🔥 Адское присутствие: ${victim.name} получает ${res.damage} урона от огня`, 'damage');
+        this.renderer.float(`🔥 —${res.damage}`, vSide, 'damage');
+      }
+      if(res.lastStand) this.renderer.log(`🏰 ${victim.name} выжил!`, 'skill');
+      this.renderer.render();
+      this._resolveBattleDeaths(continueFn);
+      return;
+    }
+    if(continueFn) continueFn();
   }
 
   _broadcastResults(results, side){
@@ -2203,15 +2711,23 @@ class Game {
             this.renderer.log(`🪞 ${dName} отразил весь урон!`, 'armor');
             this.renderer.float(`🪞 ОТРАЖЕНО`, dSide, 'armor');
             SFX.play('reflect');
-          } else if(r.blocked && r.counter){
-            this.renderer.log(`⚔️ ${dName} контратакует! —${r.counterDamage} ${aName}`, 'crit');
-            this.renderer.float(`⚔️ КОНТРА`, dSide, 'armor');
-            if(r.counterDamage > 0) this.renderer.float(`⚔️ —${r.counterDamage}`, aSide, 'damage');
-            SFX.play('counter');
-          } else if(r.blocked){
-            this.renderer.log(`🛡️ ${dName} заблокировал! —${r.value}`, 'block');
-            this.renderer.float(`🛡️ —${r.value}`, dSide, 'block');
-            SFX.play('block');
+          } else if(r.blocked || r.counter){
+            if(r.blocked){
+              this.renderer.log(`🛡️ ${dName} заблокировал! —${r.value}`, 'block');
+              this.renderer.float(`🛡️ —${r.value}`, dSide, 'block');
+              SFX.play('block');
+            } else {
+              const cs = r.crit ? ' ⚡КРИТ!' : '';
+              this.renderer.log(`⚔️ ${aName} → ${r.value} урона${cs}`, r.crit?'crit':'damage');
+              this.renderer.float(`${r.crit?'💥':'⚔️'} —${r.value}`, dSide, r.crit?'crit':'damage');
+              SFX.play(r.crit ? 'crit' : 'damage');
+            }
+            if(r.counter){
+              this.renderer.log(`⚔️ ${dName} контратакует! —${r.counterDamage} ${aName}`, 'crit');
+              this.renderer.float(`⚔️ КОНТРА`, dSide, 'armor');
+              if(r.counterDamage > 0) this.renderer.float(`⚔️ —${r.counterDamage}`, aSide, 'damage');
+              SFX.play('counter');
+            }
           } else {
             const cs = r.crit ? ' ⚡КРИТ!' : '';
             this.renderer.log(`⚔️ ${aName} → ${r.value} урона${cs}`, r.crit?'crit':'damage');
@@ -2236,6 +2752,12 @@ class Game {
             const defChar = dSide==='ai' ? this.ai : this.player;
             this.renderer.log(`🦠 Чума! ${dName} ×${defChar.plagueStacks} стак (${GC.PASSIVES.plagueMark.turns} ходов)`, 'skill');
             this.renderer.float(`🦠×${defChar.plagueStacks}`, dSide, 'skill');
+            SFX.play('curse');
+          }
+          if(r.igniteApplied){
+            const defChar = dSide==='ai' ? this.ai : this.player;
+            this.renderer.log(`🔥 Воспламенение! ${dName} ×${defChar.igniteStacks} на ${GC.PASSIVES.fireSword.turns} хода (−${defChar.igniteDamage} за стак)`, 'skill');
+            this.renderer.float(`🔥×${defChar.igniteStacks}`, dSide, 'skill');
             SFX.play('curse');
           }
           if(r.revived){
