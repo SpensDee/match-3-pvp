@@ -5,12 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>⚔️ Gem Battle</title>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;900&family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=60">
+<link rel="stylesheet" href="style.css?v=82">
 </head>
 <body>
 
 <!-- ══ MODE SELECT ════════════════════════════════════════ -->
 <div id="mode-select" class="mode-select-screen">
+  <button type="button" id="mode-fullscreen-btn" class="fullscreen-btn mode-fullscreen-btn" onclick="game.toggleFullscreen()" aria-label="Полный экран" aria-pressed="false">
+    <svg class="fs-icon fs-icon-enter" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M4 4l5.2 5.2M20 4l-5.2 5.2M4 20l5.2-5.2M20 20l-5.2-5.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+    </svg>
+    <svg class="fs-icon fs-icon-exit" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M9 9L4 4M15 9l5-5M9 15l-5 5M15 15l5 5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+    </svg>
+  </button>
   <div class="mode-select-inner">
     <div class="mode-title">⚔️ GEM BATTLE</div>
     <div class="mode-sub">Выбери режим игры</div>
@@ -86,8 +96,6 @@
     ">← Назад</button>
     <span id="cs-mode-badge" class="cs-mode-badge">1 vs 1</span>
   </div>
-  <div class="cs-title">⚔️ GEM BATTLE</div>
-  <p class="cs-sub" id="cs-sub">Сначала выбери героя, потом противника</p>
   <section id="cs-test-picks" class="cs-test-picks" hidden aria-live="polite">
     <p class="cs-test-line">
       <span class="cs-pick">
@@ -105,6 +113,7 @@
     </div>
   </section>
   <div class="cs-cards" id="cs-cards"></div>
+  <div id="cs-tip" class="cs-tip" hidden></div>
 </div>
 
 <!-- ══ GAME ARENA ════════════════════════════════════════ -->
@@ -112,6 +121,7 @@
   <header class="game-header">
     <button type="button" id="battle-back-btn" class="battle-back-btn" onclick="game.exitToMenu()">Назад</button>
     <div class="turn-line" id="turn-line">Ход 1</div>
+    <button type="button" id="battle-fullscreen-btn" class="fullscreen-btn" onclick="game.toggleFullscreen()">Полный экран</button>
     <button type="button" id="auto-battle-btn" class="auto-battle-btn" onclick="game.toggleAutoBattle()">⏩ Автобой</button>
   </header>
 
@@ -231,8 +241,8 @@
   </div>
 </div>
 
-<script src="game-config.js?v=47"></script>
+<script src="game-config.js?v=48"></script>
 <script src="multiplayer.js?v=47"></script>
-<script src="script.js?v=61"></script>
+<script src="script.js?v=71"></script>
 </body>
 </html>

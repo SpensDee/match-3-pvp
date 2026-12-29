@@ -275,7 +275,7 @@ window.GAME_CONFIG = {
 
     // ── Берсерк ──
     burnSwords: {
-      name: '🔥 Жажда крови', manaCost: 60,
+      name: '🔥 Жажда крови', selectIcon: '⚔️', manaCost: 60,
       desc: 'Активирует все ⚔️ на поле — 12 урона за каждую (с бонусом Ярости)',
       action: 'BURN_TYPE',
       params: { gemType: 'sword', damagePerGem: 12 },
@@ -284,7 +284,7 @@ window.GAME_CONFIG = {
 
     // ── Вампир ──
     vampirism: {
-      name: '🩸 Вампиризм', manaCost: 40,
+      name: '🩸 Вампиризм', selectIcon: '🧛', manaCost: 40,
       desc: 'Похищает 30% текущего HP у противника',
       action: 'DRAIN_HP',
       params: { drainRatio: 0.30 },
@@ -300,7 +300,7 @@ window.GAME_CONFIG = {
 
     // ── Паладин ──
     holyLight: {
-      name: '✨ Святой свет', manaCost: 60,
+      name: '✨ Святой свет', selectIcon: '🌟', manaCost: 60,
       desc: 'Восстанавливает 40% от максимального HP',
       action: 'HEAL_PERCENT',
       params: { percent: 0.40 },
@@ -316,7 +316,7 @@ window.GAME_CONFIG = {
 
     // ── Рыцарь ──
     guardedStrike: {
-      name: '🛡️ Глухая оборона', manaCost: 60,
+      name: '🛡️ Глухая оборона', selectIcon: '🧱', manaCost: 60,
       desc: 'Следующие 3 хода: Блок и Контратака срабатывают с шансом 100%',
       action: 'GUARD',
       params: { turns: 3 },
@@ -324,7 +324,7 @@ window.GAME_CONFIG = {
     },
     
     auraAttack: {
-      name: '⚔️ Аура атаки', manaCost: 0,
+      name: '⚔️ Аура атаки', selectIcon: '🗡️', manaCost: 0,
       desc: 'Пока включена, руны брони наносят урон противнику. Переключение — раз за ход',
       action: 'TOGGLE_AURA',
       aura: true,
@@ -332,7 +332,7 @@ window.GAME_CONFIG = {
       cooldown: 0,
     },
     auraDefense: {
-      name: '🛡️ Аура защиты', manaCost: 0,
+      name: '🛡️ Аура защиты', selectIcon: '🔰', manaCost: 0,
       desc: 'Пока включена, руны брони дают в два раза больше брони. Переключение — раз за ход',
       action: 'TOGGLE_AURA',
       aura: true,

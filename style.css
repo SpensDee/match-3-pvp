@@ -79,25 +79,6 @@ body::before {
     background: radial-gradient(ellipse 100% 70% at 50% 0%, #1a0840 0%, transparent 55%);
 }
 
-.cs-title {
-    font-family: 'Cinzel', serif;
-    font-size: 32px;
-    font-weight: 900;
-    letter-spacing: 4px;
-    color: var(--text-hi);
-    text-shadow: 0 0 40px rgba(180, 100, 255, .7);
-    position: relative;
-    z-index: 1;
-}
-
-.cs-sub {
-    font-size: 15px;
-    color: var(--text-dim);
-    letter-spacing: 1px;
-    position: relative;
-    z-index: 1;
-}
-
 .cs-cards {
     display: flex;
     gap: 20px;
@@ -203,23 +184,26 @@ body::before {
 .cs-card .cs-portrait {
     width: 100%;
     height: auto;
-    aspect-ratio: 3/4;
     margin: 0;
     border: none;
-    border-radius: 12px;
-    overflow: hidden;
     background: transparent;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
 }
 
 .cs-card .cs-portrait img {
     width: 100%;
-    height: 100%;
+    height: auto;
+    aspect-ratio: 3/4;
     object-fit: cover;
     border-radius: 12px;
     transition: transform 2s;
 }
 
 .cs-card .cs-name {
+    font-family: sans-serif;
+    text-transform: uppercase;
     font-size: 22px;
     text-align: center;
     margin: 10px 0 8px;
@@ -449,6 +433,55 @@ body::before {
     display: none;
 }
 
+.fullscreen-btn {
+    font-family: 'Cinzel', serif;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 8px 14px;
+    border: 1px solid var(--border-hi);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .04);
+    color: var(--text-hi);
+    cursor: pointer;
+}
+
+.game-header .fullscreen-btn {
+    grid-column: 3;
+    justify-self: end;
+    margin-right: 118px;
+}
+
+.mode-fullscreen-btn {
+    position: absolute;
+    top: max(12px, env(safe-area-inset-top, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    z-index: 2;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+}
+
+.mode-fullscreen-btn .fs-icon {
+    width: 22px;
+    height: 22px;
+    display: block;
+}
+
+.mode-fullscreen-btn .fs-icon-exit,
+.mode-fullscreen-btn[aria-pressed="true"] .fs-icon-enter {
+    display: none;
+}
+
+.mode-fullscreen-btn[aria-pressed="true"] .fs-icon-exit {
+    display: block;
+}
+
+.fullscreen-btn[hidden] {
+    display: none;
+}
+
 .game-header .turn-line {
     grid-column: 2;
     text-align: center;
@@ -574,14 +607,17 @@ body::before {
 }
 
 @keyframes portraitHurt {
-    0%, 35% {
+
+    0%,
+    35% {
         opacity: 1;
         box-shadow:
-          inset 0 0 0 4px rgba(255, 55, 65, .95),
-          inset 0 0 26px 14px rgba(255, 30, 45, .88),
-          inset 0 0 54px 22px rgba(140, 0, 16, .7);
+            inset 0 0 0 4px rgba(255, 55, 65, .95),
+            inset 0 0 26px 14px rgba(255, 30, 45, .88),
+            inset 0 0 54px 22px rgba(140, 0, 16, .7);
         background: rgba(180, 10, 25, .28);
     }
+
     100% {
         opacity: 0;
         box-shadow: inset 0 0 0 0 rgba(255, 40, 50, 0);
@@ -590,14 +626,17 @@ body::before {
 }
 
 @keyframes portraitHeal {
-    0%, 35% {
+
+    0%,
+    35% {
         opacity: 1;
         box-shadow:
-          inset 0 0 0 4px rgba(60, 235, 130, .95),
-          inset 0 0 26px 14px rgba(40, 220, 110, .82),
-          inset 0 0 54px 22px rgba(16, 140, 60, .55);
+            inset 0 0 0 4px rgba(60, 235, 130, .95),
+            inset 0 0 26px 14px rgba(40, 220, 110, .82),
+            inset 0 0 54px 22px rgba(16, 140, 60, .55);
         background: rgba(20, 160, 70, .24);
     }
+
     100% {
         opacity: 0;
         box-shadow: inset 0 0 0 0 rgba(50, 230, 120, 0);
@@ -623,28 +662,29 @@ body::before {
 .char-panel.is-mimic .char-portrait {
     border: 2px solid #ff8a2a;
     box-shadow:
-      0 0 0 2px rgba(255, 120, 30, .45),
-      0 0 18px rgba(255, 90, 20, .85),
-      0 0 36px rgba(255, 40, 0, .45),
-      inset 0 0 16px rgba(255, 140, 40, .28);
+        0 0 0 2px rgba(255, 120, 30, .45),
+        0 0 18px rgba(255, 90, 20, .85),
+        0 0 36px rgba(255, 40, 0, .45),
+        inset 0 0 16px rgba(255, 140, 40, .28);
     animation: mimicFlame 0.9s ease-in-out infinite alternate;
 }
 
 @keyframes mimicFlame {
     from {
         box-shadow:
-          0 0 0 2px rgba(255, 140, 40, .4),
-          0 0 14px rgba(255, 80, 10, .7),
-          0 0 28px rgba(255, 40, 0, .35),
-          inset 0 0 12px rgba(255, 160, 50, .2);
+            0 0 0 2px rgba(255, 140, 40, .4),
+            0 0 14px rgba(255, 80, 10, .7),
+            0 0 28px rgba(255, 40, 0, .35),
+            inset 0 0 12px rgba(255, 160, 50, .2);
         filter: saturate(1.05);
     }
+
     to {
         box-shadow:
-          0 0 0 3px rgba(255, 190, 70, .7),
-          0 0 26px rgba(255, 110, 20, 1),
-          0 0 48px rgba(255, 50, 0, .55),
-          inset 0 0 20px rgba(255, 180, 60, .35);
+            0 0 0 3px rgba(255, 190, 70, .7),
+            0 0 26px rgba(255, 110, 20, 1),
+            0 0 48px rgba(255, 50, 0, .55),
+            inset 0 0 20px rgba(255, 180, 60, .35);
         filter: saturate(1.25);
     }
 }
@@ -1477,16 +1517,16 @@ body::before {
     width: 100%;
     height: 100%;
     object-fit: contain;
-    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
 }
 
 .gem-cell:hover {
     transform: scale(1.13);
-    filter: brightness(1.28) drop-shadow(0 4px 8px rgba(0,0,0,0.6));
+    filter: brightness(1.28) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.6));
 }
 
 .gem-cell:hover img {
-    filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
+    filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
 }
 
 .gem-cell.locked {
@@ -1563,7 +1603,10 @@ body::before {
 }
 
 /* Gem colors - for fallback/legend */
-.gem-sword, .gem-potion, .gem-crystal, .gem-shield {
+.gem-sword,
+.gem-potion,
+.gem-crystal,
+.gem-shield {
     background: transparent;
 }
 
@@ -1899,6 +1942,256 @@ body::before {
         flex-wrap: wrap;
         gap: 8px;
         justify-content: center;
+    }
+}
+
+.cs-tip {
+    position: fixed;
+    z-index: 1200;
+    max-width: 240px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-hi);
+    border-radius: 8px;
+    background: rgba(15, 10, 30, .96);
+    color: #fff;
+    font-size: 15px;
+    line-height: 1.4;
+    box-shadow: 0 8px 25px rgba(0, 0, 0, .9);
+    pointer-events: none;
+}
+
+.cs-tip[hidden] {
+    display: none;
+}
+
+.cs-tip b {
+    display: block;
+    color: #e8c040;
+}
+
+.cs-tip span {
+    display: block;
+    margin-top: 2px;
+    color: #9ec0ff;
+    font-size: 12px;
+}
+
+.cs-tip p {
+    margin: 4px 0 0;
+}
+
+@media (max-width: 920px),
+(orientation: landscape) and (max-height: 560px) {
+    #char-select {
+        justify-content: flex-start;
+        width: 100%;
+        min-height: 100dvh;
+        padding: 12px 8px calc(128px + env(safe-area-inset-bottom, 0px));
+        gap: 10px;
+    }
+
+    .cs-cards {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        width: 100%;
+    }
+
+    .cs-card:hover .cs-portrait img,
+    .cs-card:active .cs-portrait img {
+        transform: none;
+    }
+
+    .cs-card {
+        min-width: 0;
+        max-width: none;
+        min-height: 0;
+        flex-direction: column;
+    }
+
+    .cs-card .cs-left {
+        width: 100%;
+        padding: 6px 6px 4px;
+        border-radius: 16px 16px 0 0;
+    }
+
+    .cs-card .cs-portrait {
+        position: relative;
+        width: 100%;
+        height: auto;
+        aspect-ratio: 3 / 4;
+        border-radius: 10px;
+        overflow: hidden;
+    }
+
+    .cs-card .cs-portrait img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        aspect-ratio: auto;
+        border-radius: 10px;
+    }
+
+    .cs-card .cs-portrait::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 46%;
+        background: linear-gradient(transparent, rgba(6, 8, 16, .82));
+        pointer-events: none;
+    }
+
+    .cs-card .cs-name {
+        position: absolute;
+        left: 50%;
+        bottom: 6px;
+        z-index: 1;
+        width: calc(100% - 8px);
+        margin: 0;
+        transform: translateX(-50%);
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.15;
+        text-align: center;
+        text-shadow: 0 1px 4px rgba(0, 0, 0, .9);
+    }
+
+    .cs-card .cs-stats {
+        gap: 4px;
+        font-size: 12px;
+        flex-wrap: nowrap;
+        margin-top: 6px;
+    }
+
+    .cs-card .cs-right {
+        padding: 6px 4px 8px;
+        gap: 6px;
+    }
+
+    .cs-card .cs-desc,
+    .cs-card .cs-section-title,
+    .cs-card .cs-skill-info {
+        display: none;
+    }
+
+    .cs-card .cs-section {
+        border-top: 0;
+        padding-top: 2px;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 4px;
+    }
+
+    .cs-card .cs-passive,
+    .cs-card .cs-active {
+        width: 32px;
+        height: 32px;
+        margin: 0;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border-radius: 8px;
+        background: rgba(0, 0, 0, .28);
+        -webkit-touch-callout: none;
+        user-select: none;
+        touch-action: manipulation;
+    }
+
+    .cs-card .cs-passive {
+        border: 1px solid rgba(120, 210, 150, .75);
+    }
+
+    .cs-card .cs-active {
+        border: 1px solid rgba(110, 168, 255, .85);
+    }
+
+    .cs-card .cs-active.cs-aura {
+        border-color: rgba(232, 192, 64, .9);
+    }
+
+    .cs-card .cs-skill-icon {
+        width: auto;
+        font-size: 17px;
+    }
+
+    .cs-card.cs-random {
+        min-height: 0;
+        padding: 10px 6px;
+        gap: 6px;
+    }
+
+    .cs-random-icon {
+        font-size: 2rem;
+    }
+
+    .cs-random-name {
+        font-size: .85rem;
+    }
+
+    .cs-random-desc {
+        display: none;
+    }
+}
+
+@media (max-width: 360px) {
+    .cs-cards {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .cs-card .cs-name {
+        font-size: 14px;
+    }
+
+    .cs-card .cs-stats {
+        font-size: 13px;
+        gap: 6px;
+    }
+
+    .cs-card .cs-passive,
+    .cs-card .cs-active {
+        width: 38px;
+        height: 38px;
+    }
+
+    .cs-card .cs-skill-icon {
+        font-size: 20px;
+    }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+    .cs-cards {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .cs-card .cs-portrait {
+        width: auto;
+        max-width: 100%;
+        height: min(30dvh, 112px);
+        margin-inline: auto;
+        aspect-ratio: 3 / 4;
+    }
+
+    #char-select {
+        padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .cs-test-picks {
+        flex-wrap: nowrap;
+        align-items: center;
+        padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .cs-test-line {
+        width: auto;
+        flex: 1;
+    }
+
+    .cs-test-actions {
+        width: auto;
     }
 }
 
@@ -2359,6 +2652,55 @@ button.mode-card {
     cursor: not-allowed;
 }
 
+@media (max-width: 920px),
+(orientation: landscape) and (max-height: 560px) {
+    .cs-test-picks {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 30;
+        width: 100%;
+        max-width: none;
+        margin: 0;
+        border-radius: 16px 16px 0 0;
+        border-left: 0;
+        border-right: 0;
+        border-bottom: 0;
+        padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+        gap: 6px 8px;
+        background: #151822;
+        box-shadow: 0 -10px 28px rgba(0, 0, 0, .55);
+    }
+
+    .cs-test-line {
+        width: 100%;
+        justify-content: space-between;
+        gap: 6px 10px;
+        font-size: .78rem;
+    }
+
+    .cs-pick {
+        min-width: 0;
+        flex: 1 1 140px;
+    }
+
+    .cs-test-actions {
+        width: 100%;
+        justify-content: stretch;
+    }
+
+    .cs-test-actions .cs-back-btn {
+        flex: 1;
+    }
+
+    .cs-test-start {
+        flex: 1;
+        min-width: 132px;
+        padding: 8px 12px;
+    }
+}
+
 .cs-card.selected.picked-hero,
 .cs-card.selected.picked-hero:hover,
 .cs-card[data-class].selected.picked-hero,
@@ -2447,6 +2789,7 @@ button.mode-card {
         background: rgba(120, 20, 20, 0.7);
         text-shadow: 0 0 20px rgba(255, 0, 0, 0.6);
     }
+
     to {
         background: rgba(80, 10, 10, 0.85);
         text-shadow: 0 0 35px rgba(255, 50, 50, 1);
@@ -2459,9 +2802,19 @@ button.mode-card {
 }
 
 @keyframes deathShake {
-    0%, 100% { transform: translateX(0); }
-    25% { transform: translateX(-4px); }
-    75% { transform: translateX(4px); }
+
+    0%,
+    100% {
+        transform: translateX(0);
+    }
+
+    25% {
+        transform: translateX(-4px);
+    }
+
+    75% {
+        transform: translateX(4px);
+    }
 }
 
 .char-panel.reviving::before {
@@ -2488,6 +2841,7 @@ button.mode-card {
         background: rgba(40, 80, 20, 0.6);
         text-shadow: 0 0 20px rgba(0, 255, 80, 0.7);
     }
+
     to {
         background: rgba(60, 120, 30, 0.8);
         text-shadow: 0 0 40px rgba(100, 255, 120, 1);
@@ -2518,22 +2872,108 @@ button.mode-card {
 }
 
 @media (orientation: portrait) and (max-width: 920px) {
-    html:has(body.battle-active),
-    body.battle-active {
-        overflow: hidden;
-        height: 100dvh;
-    }
-
-    body.battle-active .rotate-hint {
-        display: flex;
-    }
-
     body.battle-active #app {
-        display: none !important;
+        width: 100%;
+        max-width: none;
+        padding: 8px 8px 16px;
+        gap: 8px;
+    }
+
+    body.battle-active .battle-arena {
+        grid-template-columns: 1fr 1fr;
+        grid-template-areas:
+            "player enemy"
+            "board board";
+        gap: 8px;
+    }
+
+    body.battle-active .char-panel.player-side {
+        grid-area: player;
+    }
+
+    body.battle-active .char-panel.ai-side {
+        grid-area: enemy;
+        order: 0;
+    }
+
+    body.battle-active .center-area {
+        grid-area: board;
+    }
+
+    body.battle-active .char-panel {
+        padding: 8px;
+        min-height: 0;
+    }
+
+    body.battle-active .char-portrait {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 3 / 4;
+        max-height: 112px;
+    }
+
+    body.battle-active .char-name {
+        font-size: 13px;
+    }
+
+    body.battle-active .char-class-label {
+        display: none;
+    }
+
+    body.battle-active .stats-grid {
+        font-size: 11px;
+        gap: 2px 6px;
+    }
+
+    body.battle-active .gem-board {
+        width: 100%;
+        max-width: none;
+        padding: 6px;
+    }
+
+    body.battle-active .game-header {
+        display: none;
+    }
+
+    body.battle-active .skills-block.is-away {
+        display: none;
+    }
+
+    body.battle-active .battle-dock {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        padding: 6px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: rgba(8, 6, 18, .72);
+    }
+
+    body.battle-active .battle-dock-skills {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+    }
+
+    body.battle-active .battle-dock .skill-btn {
+        width: 44px;
+        height: 44px;
+    }
+
+    body.battle-active .battle-dock .passive-chip {
+        width: 30px;
+        height: 30px;
     }
 }
 
 @media (orientation: landscape) and (max-height: 560px) {
+
     html:has(body.battle-active),
     body.battle-active {
         height: auto;
@@ -2727,6 +3167,7 @@ button.mode-card {
     }
 
     body.battle-active .battle-dock .battle-back-btn,
+    body.battle-active .battle-dock .fullscreen-btn,
     body.battle-active .battle-dock .auto-battle-btn {
         flex: 0 0 auto;
         padding: 8px 10px;
@@ -2826,6 +3267,7 @@ button.mode-card {
 }
 
 @media (orientation: landscape) and (max-height: 560px) and (pointer: coarse) {
+
     body.battle-active .passive-chip:hover .battle-tip,
     body.battle-active .skill-btn-wrap:hover .battle-tip,
     body.battle-active .aura-side-wrap:hover .battle-tip {
@@ -2844,7 +3286,15 @@ button.mode-card {
 }
 
 @keyframes reviveShine {
-    0% { filter: brightness(1); }
-    50% { filter: brightness(1.8) saturate(1.5); }
-    100% { filter: brightness(1); }
+    0% {
+        filter: brightness(1);
+    }
+
+    50% {
+        filter: brightness(1.8) saturate(1.5);
+    }
+
+    100% {
+        filter: brightness(1);
+    }
 }

@@ -9,6 +9,14 @@ function turnsLabel(n){
   return `${n} ходов`;
 }
 
+function escapeHtml(value){
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 function battleTipHtml(name, desc, cooldown=0){
   const cleanDesc = cooldown > 0
     ? String(desc).replace(/\s*Откат:\s*\d+\s*ход(?:ов|а)?\.?\s*$/i, '').trim()
@@ -1022,22 +1030,21 @@ class UIRenderer {
       const passiveHtml = cls.passives.map(pid=>{
         const p = GC.PASSIVES[pid];
         if(!p) return '';
-        return `<div class="cs-passive"><div class="cs-skill-icon">${p.icon}</div><div class="cs-skill-info"><div class="cs-skill-title-row"><b>${p.name}</b></div><div class="cs-skill-desc">${p.desc}</div></div></div>`;
+        return `<div class="cs-passive" data-tip-name="${escapeHtml(p.name)}" data-tip-desc="${escapeHtml(p.desc)}"><div class="cs-skill-icon">${p.icon}</div><div class="cs-skill-info"><div class="cs-skill-title-row"><b>${p.name}</b></div><div class="cs-skill-desc">${p.desc}</div></div></div>`;
       }).join('');
 
       const activeHtml = cls.actives.map(sid=>{
         const sk = GC.SKILLS[sid];
         if(!sk) return '';
         const parts = sk.name.split(' ');
-        const icon  = parts.length > 1 ? parts[0] : '✨';
+        const icon  = sk.selectIcon || (parts.length > 1 ? parts[0] : '✨');
         const name  = parts.length > 1 ? parts.slice(1).join(' ') : sk.name;
-        return `<div class="cs-active${sk.aura ? ' cs-aura' : ''}"><div class="cs-skill-icon">${icon}</div><div class="cs-skill-info"><div class="cs-skill-title-row"><b>${name}</b><span class="cs-mana-cost">${sk.aura ? 'Аура' : `💙${sk.manaCost}`}</span></div><div class="cs-skill-desc">${sk.desc}</div></div></div>`;
+        return `<div class="cs-active${sk.aura ? ' cs-aura' : ''}" data-tip-name="${escapeHtml(name)}" data-tip-desc="${escapeHtml(sk.desc)}" data-tip-meta="${sk.aura ? 'Аура' : `💙${sk.manaCost}`}"><div class="cs-skill-icon">${icon}</div><div class="cs-skill-info"><div class="cs-skill-title-row"><b>${name}</b><span class="cs-mana-cost">${sk.aura ? 'Аура' : `💙${sk.manaCost}`}</span></div><div class="cs-skill-desc">${sk.desc}</div></div></div>`;
       }).join('');
 
       card.innerHTML = `
         <div class="cs-left">
-          <div class="cs-portrait"><img src="${cls.portrait}" alt="${cls.name}"></div>
-          <div class="cs-name">${cls.name}</div>
+          <div class="cs-portrait"><img src="${cls.portrait}" alt="${cls.name}"><div class="cs-name">${cls.name}</div></div>
           <div class="cs-stats">
             <span>❤️ <b>${cls.stats.maxHp ?? GC.BASE_STATS.maxHp}</b></span>
             <span>⚔️ <b>${cls.stats.damage ?? GC.BASE_STATS.damage}</b></span>
@@ -1056,7 +1063,10 @@ class UIRenderer {
           </div>
         </div>`;
 
-      card.addEventListener('click', ()=>this._selectClass(classId));
+      card.addEventListener('click', (e)=>{
+        if(window.matchMedia('(max-width: 920px)').matches && e.target.closest('.cs-passive, .cs-active')) return;
+        this._selectClass(classId);
+      });
       container.appendChild(card);
     }
     if(this.game.mode !== 'online'){
@@ -1071,6 +1081,65 @@ class UIRenderer {
       container.appendChild(dice);
     }
     this.game._refreshTestSelectUI();
+    this._bindCharSelectTips();
+  }
+
+  _bindCharSelectTips(){
+    if(this._csTipsBound) return;
+    this._csTipsBound = true;
+    const tip = document.getElementById('cs-tip');
+    let timer = null;
+    let hold = false;
+    const hide = () => {
+      clearTimeout(timer);
+      timer = null;
+      hold = false;
+      if(tip) tip.hidden = true;
+    };
+    const show = (skill) => {
+      if(!tip || !skill) return;
+      const name = skill.dataset.tipName || '';
+      const desc = skill.dataset.tipDesc || '';
+      const meta = skill.dataset.tipMeta || '';
+      tip.innerHTML = `<b>${escapeHtml(name)}</b>${meta ? `<span>${escapeHtml(meta)}</span>` : ''}<p>${escapeHtml(desc)}</p>`;
+      tip.hidden = false;
+      const rect = skill.getBoundingClientRect();
+      const tipW = Math.min(240, window.innerWidth - 16);
+      tip.style.width = `${tipW}px`;
+      let left = rect.left + rect.width / 2 - tipW / 2;
+      left = Math.max(8, Math.min(left, window.innerWidth - tipW - 8));
+      let top = rect.top - tip.offsetHeight - 8;
+      if(top < 8) top = Math.min(window.innerHeight - tip.offsetHeight - 8, rect.bottom + 8);
+      tip.style.left = `${Math.round(left)}px`;
+      tip.style.top = `${Math.round(top)}px`;
+    };
+    document.addEventListener('pointerdown', (e) => {
+      const select = document.getElementById('char-select');
+      if(!select || select.style.display === 'none') return;
+      if(!window.matchMedia('(max-width: 920px)').matches) return;
+      const skill = e.target.closest('.cs-passive, .cs-active');
+      if(!skill) { hide(); return; }
+      hold = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        hold = true;
+        show(skill);
+      }, 280);
+    });
+    document.addEventListener('pointerup', (e) => {
+      if(!window.matchMedia('(max-width: 920px)').matches){ hide(); return; }
+      const skill = e.target.closest?.('.cs-passive, .cs-active');
+      clearTimeout(timer);
+      timer = null;
+      if(hold){
+        hold = false;
+        hide();
+        return;
+      }
+      if(skill) show(skill);
+    });
+    document.addEventListener('pointercancel', hide);
+    document.getElementById('char-select')?.addEventListener('scroll', hide);
   }
 
   _selectClass(classId){
@@ -1467,6 +1536,7 @@ class Game {
     this._deathTimeout     = null;
     this._undyingTimeout   = null;
     this._undyingPlaying   = false;
+    this._bindFullscreen();
     this._undyingDoneQueue = [];
     this._hellPresenceKey  = null;
     this.autoBattle        = false;
@@ -1487,10 +1557,8 @@ class Game {
     this._refreshTestSelectUI();
   }
 
-  _setCharSelectCopy(subText, badgeText){
-    const sub   = document.getElementById('cs-sub');
+  _setCharSelectCopy(_subText, badgeText){
     const badge = document.getElementById('cs-mode-badge');
-    if(sub)   sub.textContent = subText;
     if(badge) badge.textContent = badgeText;
   }
 
@@ -2861,8 +2929,9 @@ class Game {
   }
 
   _mobileBattleLayout(){
-    return document.body.classList.contains('battle-active')
-      && window.matchMedia('(orientation: landscape) and (max-height: 560px)').matches;
+    if(!document.body.classList.contains('battle-active')) return false;
+    return window.matchMedia('(orientation: landscape) and (max-height: 560px)').matches
+      || window.matchMedia('(orientation: portrait) and (max-width: 920px)').matches;
   }
 
   _syncBattleDock(){
@@ -2872,7 +2941,8 @@ class Game {
     const back = document.getElementById('battle-back-btn');
     const turn = document.getElementById('turn-line');
     const auto = document.getElementById('auto-battle-btn');
-    if(!dock || !slot || !header || !back || !turn || !auto) return;
+    const full = document.getElementById('battle-fullscreen-btn');
+    if(!dock || !slot || !header || !back || !turn || !auto || !full) return;
 
     const mobile = this._mobileBattleLayout();
     const human = this._humanSide();
@@ -2896,28 +2966,78 @@ class Game {
       dock.hidden = false;
       dock.insertBefore(back, slot);
       dock.insertBefore(turn, slot);
+      dock.appendChild(full);
       dock.appendChild(auto);
     }else{
       dock.hidden = true;
       header.appendChild(back);
       header.appendChild(turn);
+      header.appendChild(full);
       header.appendChild(auto);
     }
     document.body.classList.toggle('battle-dock-on', mobile);
   }
 
+  _fullscreenActive(){
+    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  _syncFullscreenBtn(){
+    const active = this._fullscreenActive();
+    const label = active ? 'Обычный экран' : 'Полный экран';
+    const battleBtn = document.getElementById('battle-fullscreen-btn');
+    if(battleBtn){
+      battleBtn.textContent = label;
+      battleBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    const modeBtn = document.getElementById('mode-fullscreen-btn');
+    if(modeBtn){
+      modeBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      modeBtn.setAttribute('aria-label', label);
+    }
+  }
+
+  toggleFullscreen(){
+    const root = document.documentElement;
+    const active = this._fullscreenActive();
+    const request = root.requestFullscreen || root.webkitRequestFullscreen;
+    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+    const done = () => this._syncFullscreenBtn();
+    try{
+      if(active && exit){
+        const result = exit.call(document);
+        if(result && result.then) result.then(done).catch(done);
+        else done();
+        return;
+      }
+      if(!request){
+        this._syncFullscreenBtn();
+        return;
+      }
+      const result = request.call(root);
+      if(result && result.then) result.then(done).catch(done);
+      else setTimeout(done, 50);
+    }catch(e){
+      done();
+    }
+  }
+
+  _bindFullscreen(){
+    if(this._fullscreenBound) return;
+    this._fullscreenBound = true;
+    const sync = () => this._syncFullscreenBtn();
+    document.addEventListener('fullscreenchange', sync);
+    document.addEventListener('webkitfullscreenchange', sync);
+    this._syncFullscreenBtn();
+  }
+
   _enterBattleView(){
     document.body.classList.add('battle-active');
     const hint = document.getElementById('rotate-hint');
-    if(hint) hint.hidden = false;
+    if(hint) hint.hidden = true;
     this._bindMobileTips();
     this._bindBattleLayout();
     this._syncBattleDock();
-    if(!this._isPhoneBattle()) return;
-    const lock = screen.orientation && screen.orientation.lock;
-    if(lock){
-      screen.orientation.lock('landscape').catch(()=>{});
-    }
   }
 
   _bindBattleLayout(){
