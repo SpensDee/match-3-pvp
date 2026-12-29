@@ -1511,8 +1511,8 @@ class UIRenderer {
     const actions = document.getElementById('go-actions');
     if(actions){
       actions.innerHTML = survival?.next
-        ? `<button class="btn-primary" onclick="game.continueSurvival()">Следующий бой</button>
-           <button class="btn-primary btn-restart" onclick="game.exitToMenu()">🔄 В меню</button>`
+        ? `<button type="button" class="btn-primary btn-continue" onclick="game.continueSurvival()">Следующий противник</button>
+           <button type="button" class="btn-primary btn-restart" onclick="game.exitToMenu()">🔄 В меню</button>`
         : `<button class="btn-primary btn-restart" onclick="game.exitToMenu()">🔄 В меню</button>`;
     }
     
@@ -1585,6 +1585,7 @@ class Game {
   }
 
   _survivalBestKey(){ return 'gemBattleSurvivalBest'; }
+  _survivalHeroesKey(){ return 'gemBattleSurvivalHeroes'; }
 
   _readSurvivalBest(){
     try{
@@ -1595,7 +1596,22 @@ class Game {
     }
   }
 
+  _readSurvivalHeroes(){
+    let heroes = {};
+    try{
+      const raw = localStorage.getItem(this._survivalHeroesKey());
+      const parsed = raw ? JSON.parse(raw) : null;
+      if(parsed && typeof parsed === 'object') heroes = parsed;
+    }catch(e){}
+    const best = this._readSurvivalBest();
+    if(best?.classId && heroes[best.classId] == null){
+      heroes[best.classId] = { cleared: Number(best.cleared) || 0, total: Number(best.total) || 0 };
+    }
+    return heroes;
+  }
+
   _recordSurvivalBest(cleared, total, classId){
+    this._recordSurvivalHero(cleared, total, classId);
     const prev = this._readSurvivalBest();
     if(prev && Number(prev.cleared) > cleared) return prev;
     if(prev && Number(prev.cleared) === cleared) return prev;
@@ -1609,13 +1625,38 @@ class Game {
     return best;
   }
 
+  _recordSurvivalHero(cleared, total, classId){
+    if(!classId) return;
+    const heroes = this._readSurvivalHeroes();
+    const prev = heroes[classId];
+    if(prev && Number(prev.cleared) > cleared) return;
+    heroes[classId] = { cleared, total };
+    try{ localStorage.setItem(this._survivalHeroesKey(), JSON.stringify(heroes)); }catch(e){}
+  }
+
   _renderAchievements(){
     const el = document.getElementById('survival-best');
-    if(!el) return;
+    const list = document.getElementById('survival-heroes');
     const best = this._readSurvivalBest();
-    el.textContent = best
-      ? `Выживание: ${best.cleared}/${best.total} · ${best.className}`
-      : 'Выживание: пока нет результата';
+    if(el){
+      el.textContent = best
+        ? `Лучшее выживание: ${best.cleared}/${best.total} · ${best.className}`
+        : 'Выживание: пока нет результата';
+    }
+    if(!list) return;
+    const heroes = this._readSurvivalHeroes();
+    const total = Math.max(0, Object.keys(GC.CLASSES).length - 1);
+    list.innerHTML = Object.keys(GC.CLASSES).map(id => {
+      const cfg = GC.CLASSES[id];
+      const rec = heroes[id];
+      const score = rec ? `${rec.cleared}/${rec.total || total}` : '—';
+      const done = rec && Number(rec.cleared) >= Number(rec.total || total) && Number(rec.total || total) > 0;
+      return `<li class="survival-hero${done ? ' is-complete' : ''}">
+        <img src="${cfg.portrait}" alt="" draggable="false">
+        <span class="survival-hero-name">${cfg.name}</span>
+        <span class="survival-hero-score">${score}</span>
+      </li>`;
+    }).join('');
   }
 
   _setCharSelectCopy(_subText, badgeText){
