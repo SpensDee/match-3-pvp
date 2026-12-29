@@ -1839,7 +1839,12 @@ class Game {
   continueSurvival(){
     if(this.mode !== 'survival' || !this._survivalQueue) return;
     this.renderer.hideGameOver();
-    this._survivalCarry = this.player ? { hp: this.player.hp, mana: this.player.mana } : null;
+    this._survivalCarry = this.player ? {
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
+      mana: this.player.mana,
+      maxMana: this.player.maxMana,
+    } : null;
     this.startBattle();
   }
 
@@ -2179,8 +2184,11 @@ class Game {
     this.board      = new GemBoard();
     this.player     = new Player(cid);
     if(this.mode === 'survival' && this._survivalCarry){
-      this.player.hp = Math.max(1, Math.min(this.player.maxHp, this._survivalCarry.hp));
-      this.player.mana = Math.max(0, Math.min(this.player.maxMana, this._survivalCarry.mana));
+      const carry = this._survivalCarry;
+      if(carry.maxHp) this.player.maxHp = carry.maxHp;
+      if(carry.maxMana != null) this.player.maxMana = carry.maxMana;
+      this.player.hp = Math.max(1, Math.min(this.player.maxHp, carry.hp));
+      this.player.mana = Math.max(0, Math.min(this.player.maxMana, carry.mana));
     }
     this.ai         = new AIPlayer(aiClassId, { name:aiVar.name, portrait:aiVar.portrait });
     this.renderer   = new UIRenderer(this);
