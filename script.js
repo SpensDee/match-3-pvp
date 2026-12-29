@@ -1445,7 +1445,12 @@ class UIRenderer {
     const line = document.getElementById('turn-line');
     this._syncAutoBattleBtn();
     this._syncTurnHighlight();
-    if(line) line.textContent = `Ход ${this.game.turnCount+1}`;
+    if(line){
+      const survival = this.game.mode === 'survival' && this.game._survivalQueue
+        ? ` · ${this.game._survivalIndex + 1}/${this.game._survivalQueue.length}`
+        : '';
+      line.textContent = `Ход ${this.game.turnCount+1}${survival}`;
+    }
   }
 
   _syncTurnHighlight(){
@@ -1497,11 +1502,19 @@ class UIRenderer {
     portrait._flashTimer = setTimeout(()=>portrait.classList.remove('is-hurt', 'is-healed'), 600);
   }
 
-  showGameOver(playerWon, turns){
+  showGameOver(playerWon, turns, survival=null){
     document.getElementById('go-icon').textContent  = playerWon ? '🏆' : '💀';
     document.getElementById('go-title').textContent = playerWon ? 'Победа!'  : 'Поражение!';
-    document.getElementById('go-sub').textContent   = playerWon ? 'Враг повержен!' : 'Герой пал в бою…';
+    document.getElementById('go-sub').textContent   = survival?.sub
+      || (playerWon ? 'Враг повержен!' : 'Герой пал в бою…');
     document.getElementById('go-turns').textContent = turns;
+    const actions = document.getElementById('go-actions');
+    if(actions){
+      actions.innerHTML = survival?.next
+        ? `<button class="btn-primary" onclick="game.continueSurvival()">Следующий бой</button>
+           <button class="btn-primary btn-restart" onclick="game.exitToMenu()">🔄 В меню</button>`
+        : `<button class="btn-primary btn-restart" onclick="game.exitToMenu()">🔄 В меню</button>`;
+    }
     
     // Copy battle log to game over modal
     const battleLogEl = document.getElementById('battle-log');
@@ -1567,6 +1580,41 @@ class Game {
     document.getElementById('app').style.display                = 'none';
     document.getElementById('matchmaking-overlay').style.display= 'none';
     this._refreshTestSelectUI();
+    this._renderAchievements();
+  }
+
+  _survivalBestKey(){ return 'gemBattleSurvivalBest'; }
+
+  _readSurvivalBest(){
+    try{
+      const raw = localStorage.getItem(this._survivalBestKey());
+      return raw ? JSON.parse(raw) : null;
+    }catch(e){
+      return null;
+    }
+  }
+
+  _recordSurvivalBest(cleared, total, classId){
+    const prev = this._readSurvivalBest();
+    if(prev && Number(prev.cleared) > cleared) return prev;
+    if(prev && Number(prev.cleared) === cleared) return prev;
+    const best = {
+      cleared,
+      total,
+      classId,
+      className: GC.CLASSES[classId]?.name || classId,
+    };
+    try{ localStorage.setItem(this._survivalBestKey(), JSON.stringify(best)); }catch(e){}
+    return best;
+  }
+
+  _renderAchievements(){
+    const el = document.getElementById('survival-best');
+    if(!el) return;
+    const best = this._readSurvivalBest();
+    el.textContent = best
+      ? `Выживание: ${best.cleared}/${best.total} · ${best.className}`
+      : 'Выживание: пока нет результата';
   }
 
   _setCharSelectCopy(_subText, badgeText){
@@ -1591,6 +1639,25 @@ class Game {
     this._refreshTestSelectUI();
   }
 
+  startSurvival(){
+    this.mode = 'survival';
+    this.autoBattle = false;
+    this.myRole = null;
+    this._selectedClass = null;
+    this._selectedEnemyClass = null;
+    this._testPhase = 'player';
+    this._survivalQueue = null;
+    this._survivalIndex = 0;
+    this._survivalCleared = 0;
+    this._survivalCarry = null;
+    if(this.mp){ this.mp.close(); this.mp = null; }
+    document.getElementById('mode-select').style.display = 'none';
+    document.getElementById('char-select').style.display = 'flex';
+    this._setCharSelectCopy('Выбери героя для выживания', 'Выживание');
+    this.renderer.renderCharSelect();
+    this._refreshTestSelectUI();
+  }
+
   startTest(){
     this.startVsAI();
   }
@@ -1604,6 +1671,10 @@ class Game {
       return;
     }
     this._selectedClass = ids[Math.floor(Math.random() * ids.length)];
+    if(this.mode === 'survival'){
+      this.startBattle();
+      return;
+    }
     this._selectedEnemyClass = ids[Math.floor(Math.random() * ids.length)];
     this.startBattle();
   }
@@ -1634,6 +1705,13 @@ class Game {
   }
 
   _handleTestClassClick(classId){
+    if(this.mode === 'survival'){
+      this._selectedClass = this._selectedClass === classId ? null : classId;
+      this._selectedEnemyClass = null;
+      this._testPhase = 'player';
+      this._refreshTestSelectUI();
+      return;
+    }
     if(this._selectedEnemyClass === classId){
       this._selectedEnemyClass = null;
       this._testPhase = 'enemy';
@@ -1685,18 +1763,42 @@ class Game {
     const enemyEl  = document.getElementById('cs-test-enemy-name');
     const startBtn = document.getElementById('cs-test-start-btn');
     const changeBtn= document.getElementById('cs-test-change-hero');
+    const enemyPick = document.getElementById('cs-enemy-pick');
+    const survival = this.mode === 'survival';
     if(playerEl) playerEl.textContent = playerName;
     if(enemyEl)  enemyEl.textContent  = enemyName;
-    if(startBtn) startBtn.disabled = !(this._selectedClass && this._selectedEnemyClass);
-    if(changeBtn) changeBtn.hidden = !this._selectedClass;
+    if(enemyPick) enemyPick.hidden = survival;
+    if(startBtn) startBtn.disabled = survival ? !this._selectedClass : !(this._selectedClass && this._selectedEnemyClass);
+    if(changeBtn) changeBtn.hidden = survival || !this._selectedClass;
 
-    if(this._testPhase === 'player' || !this._selectedClass){
+    if(survival){
+      this._setCharSelectCopy('Выбери героя для выживания', 'Выживание');
+    } else if(this._testPhase === 'player' || !this._selectedClass){
       this._setCharSelectCopy('Сначала выбери героя, потом противника', '1 vs 1');
     } else if(!this._selectedEnemyClass){
       this._setCharSelectCopy('Теперь выбери противника', '1 vs 1');
     } else {
       this._setCharSelectCopy('Можно сменить выбор и начать бой', '1 vs 1');
     }
+  }
+
+  _beginSurvivalRun(){
+    const others = Object.keys(GC.CLASSES).filter(id => id !== this._selectedClass);
+    for(let i = others.length - 1; i > 0; i--){
+      const j = Math.floor(Math.random() * (i + 1));
+      [others[i], others[j]] = [others[j], others[i]];
+    }
+    this._survivalQueue = others;
+    this._survivalIndex = 0;
+    this._survivalCleared = 0;
+    this._survivalCarry = null;
+  }
+
+  continueSurvival(){
+    if(this.mode !== 'survival' || !this._survivalQueue) return;
+    this.renderer.hideGameOver();
+    this._survivalCarry = this.player ? { hp: this.player.hp, mana: this.player.mana } : null;
+    this.startBattle();
   }
 
   findOnlineOpponent(){
@@ -2023,6 +2125,10 @@ class Game {
 
     const cid = this._selectedClass;
     if(!cid) return;
+    if(this.mode === 'survival'){
+      if(!this._survivalQueue) this._beginSurvivalRun();
+      this._selectedEnemyClass = this._survivalQueue[this._survivalIndex];
+    }
     if(!this._selectedEnemyClass) return;
 
     const aiClassId = this._selectedEnemyClass;
@@ -2030,6 +2136,10 @@ class Game {
 
     this.board      = new GemBoard();
     this.player     = new Player(cid);
+    if(this.mode === 'survival' && this._survivalCarry){
+      this.player.hp = Math.max(1, Math.min(this.player.maxHp, this._survivalCarry.hp));
+      this.player.mana = Math.max(0, Math.min(this.player.maxMana, this._survivalCarry.mana));
+    }
     this.ai         = new AIPlayer(aiClassId, { name:aiVar.name, portrait:aiVar.portrait });
     this.renderer   = new UIRenderer(this);
     this.playerTurn = true; this.animating = false; this.turnCount = 0;
@@ -2043,7 +2153,8 @@ class Game {
     this._enterBattleView();
 
     this.renderer.render();
-    this.renderer.log(`⚔️ Бой начался! ${GC.CLASSES[cid].name} vs ${aiVar.name||GC.CLASSES[aiClassId].name}`, 'info');
+    const fightNo = this.mode === 'survival' ? ` · бой ${this._survivalIndex + 1}/${this._survivalQueue.length}` : '';
+    this.renderer.log(`⚔️ Бой начался! ${GC.CLASSES[cid].name} vs ${aiVar.name||GC.CLASSES[aiClassId].name}${fightNo}`, 'info');
     this._beginSideTurn('player');
   }
 
@@ -2891,8 +3002,28 @@ class Game {
     this._showDeathState(loserSide);
     this._deathTimeout = setTimeout(()=>{
       this._hideDeathState(loserSide);
-      this.renderer.showGameOver(playerWon, this.turnCount);
+      if(this.mode === 'survival') this._finishSurvivalFight(playerWon);
+      else this.renderer.showGameOver(playerWon, this.turnCount);
     }, 5000);
+  }
+
+  _finishSurvivalFight(playerWon){
+    const total = this._survivalQueue?.length || 0;
+    if(playerWon) this._survivalCleared += 1;
+    const finished = !playerWon || this._survivalCleared >= total;
+    if(finished){
+      this._recordSurvivalBest(this._survivalCleared, total, this._selectedClass);
+      this._renderAchievements();
+    } else {
+      this._survivalIndex += 1;
+    }
+    const hero = GC.CLASSES[this._selectedClass]?.name || '';
+    const sub = finished
+      ? (playerWon
+        ? `${hero} прошёл выживание: ${this._survivalCleared}/${total}`
+        : `${hero} выбыл. Пройдено ${this._survivalCleared}/${total}`)
+      : `Пройдено ${this._survivalCleared}/${total}. HP и мана сохраняются.`;
+    this.renderer.showGameOver(playerWon, this.turnCount, { sub, next: !finished });
   }
 
   restart(){
@@ -2918,6 +3049,11 @@ class Game {
   }
 
   exitToMenu(){
+    if(this.mode === 'survival' && this._survivalQueue && this._survivalCleared > 0){
+      this._recordSurvivalBest(this._survivalCleared, this._survivalQueue.length, this._selectedClass);
+    }
+    this._survivalQueue = null;
+    this._survivalCarry = null;
     if(this.mp){ this.mp.close(); this.mp = null; }
     this.renderer.hideGameOver();
     this._clearUndyingSequence();

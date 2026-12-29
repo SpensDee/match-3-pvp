@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>⚔️ Gem Battle</title>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;900&family=Crimson+Pro:ital,wght@0,300;0,400;0,600;1,400&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=94">
+<link rel="stylesheet" href="style.css?v=96">
 </head>
 <body>
 
@@ -19,11 +19,19 @@
         <div class="mode-card-icon">🤖</div>
         <div class="mode-card-name">1 vs 1</div>
       </button>
+      <button type="button" class="mode-card mode-survival" onclick="game.startSurvival()">
+        <div class="mode-card-icon">🛡️</div>
+        <div class="mode-card-name">Выживание</div>
+      </button>
       <div class="mode-card mode-online" onclick="game.findOnlineOpponent()">
         <div class="mode-card-icon">🌐</div>
         <div class="mode-card-name">Онлайн</div>
       </div>
     </div>
+    <section class="mode-achievements" aria-labelledby="achievements-title">
+      <h2 id="achievements-title">Достижения</h2>
+      <p id="survival-best" class="mode-achievement">Выживание: пока нет результата</p>
+    </section>
   </div>
 </div>
 
@@ -92,7 +100,7 @@
         Герой: <strong id="cs-test-player-name">ещё не выбран</strong>
         <button type="button" class="cs-dice-btn" onclick="game.randomizeHero()" aria-label="Случайный герой">🎲</button>
       </span>
-      <span class="cs-pick">
+      <span class="cs-pick" id="cs-enemy-pick">
         Противник: <strong id="cs-test-enemy-name">выбери карточку</strong>
         <button type="button" class="cs-dice-btn" onclick="game.randomizeEnemy()" aria-label="Случайный противник">🎲</button>
       </span>
@@ -245,7 +253,7 @@
       <div class="stat-box"><div class="stat-box-val" id="go-turns">—</div><div class="stat-box-label">ХОДОВ</div></div>
     </div>
     <div id="go-log" class="go-log" style="flex:1;overflow-y:auto;background:rgba(0,0,0,0.3);border-radius:8px;padding:12px;margin:12px 0;max-height:200px;font-size:12px;color:#aaa;line-height:1.5"></div>
-    <div style="display:flex;gap:12px;justify-content:center">
+    <div id="go-actions" style="display:flex;gap:12px;justify-content:center">
       <button class="btn-primary btn-restart" onclick="game.exitToMenu()">🔄 В меню</button>
     </div>
   </div>
@@ -253,6 +261,6 @@
 
 <script src="game-config.js?v=48"></script>
 <script src="multiplayer.js?v=47"></script>
-<script src="script.js?v=78"></script>
+<script src="script.js?v=79"></script>
 </body>
 </html>
