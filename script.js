@@ -1562,6 +1562,7 @@ class Game {
     this._undyingTimeout   = null;
     this._undyingPlaying   = false;
     this._bindCardFlip();
+    this._bindFullscreen();
     this._undyingDoneQueue = [];
     this._hellPresenceKey  = null;
     this.autoBattle        = false;
@@ -3153,11 +3154,6 @@ class Game {
   _syncFullscreenBtn(){
     const active = this._fullscreenActive();
     const label = active ? 'Обычный экран' : 'Полный экран';
-    const battleBtn = document.getElementById('battle-fullscreen-btn');
-    if(battleBtn){
-      battleBtn.textContent = label;
-      battleBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    }
     const modeBtn = document.getElementById('mode-fullscreen-btn');
     if(modeBtn){
       modeBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
