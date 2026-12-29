@@ -5,6 +5,21 @@
     box-sizing: border-box;
     margin: 0;
     padding: 0;
+    resize: none;
+}
+
+img {
+    -webkit-user-drag: none;
+    user-drag: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+html,
+body {
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
 }
 
 /* ══ TOKENS ══════════════════════════════════════════ */
@@ -738,6 +753,7 @@ body::before {
     justify-content: center;
     gap: 5px;
     flex-wrap: nowrap;
+    position: relative;
 }
 
 .status-icon {
@@ -1268,7 +1284,15 @@ body::before {
 
 .skill-btn-wrap:hover .battle-tip,
 .aura-side-wrap:hover .battle-tip,
-.passive-chip:hover .battle-tip {
+.passive-chip:hover .battle-tip,
+.stun-badge:hover .battle-tip,
+.guard-badge:hover .battle-tip,
+.mana-shield-badge:hover .battle-tip,
+.reflect-badge:hover .battle-tip,
+.curse-badge:hover .battle-tip,
+.plague-badge:hover .battle-tip,
+.ignite-badge:hover .battle-tip,
+.possess-badge:hover .battle-tip {
     opacity: 1;
     visibility: visible;
     transform: translateX(-50%) translateY(-4px);
@@ -1285,6 +1309,17 @@ body::before {
 
 .battle-tip-desc {
     font-size: 13px;
+}
+
+.battle-tip.is-portal {
+    position: fixed;
+    left: var(--tip-left, 8px);
+    top: var(--tip-top, 8px);
+    bottom: auto;
+    transform: none;
+    opacity: 1;
+    visibility: visible;
+    z-index: 3000;
 }
 
 .battle-tip-cd {
@@ -3225,7 +3260,15 @@ button.mode-card {
     body.battle-active .tip-open .battle-tip,
     body.battle-active .passive-chip.tip-open .battle-tip,
     body.battle-active .skill-btn-wrap.tip-open .battle-tip,
-    body.battle-active .aura-side-wrap.tip-open .battle-tip {
+    body.battle-active .aura-side-wrap.tip-open .battle-tip,
+    body.battle-active .stun-badge.tip-open .battle-tip,
+    body.battle-active .guard-badge.tip-open .battle-tip,
+    body.battle-active .mana-shield-badge.tip-open .battle-tip,
+    body.battle-active .reflect-badge.tip-open .battle-tip,
+    body.battle-active .curse-badge.tip-open .battle-tip,
+    body.battle-active .plague-badge.tip-open .battle-tip,
+    body.battle-active .ignite-badge.tip-open .battle-tip,
+    body.battle-active .possess-badge.tip-open .battle-tip {
         opacity: 1;
         visibility: visible;
         transform: none;
@@ -3695,7 +3738,15 @@ button.mode-card {
 
     body.battle-active .passive-chip:hover .battle-tip,
     body.battle-active .skill-btn-wrap:hover .battle-tip,
-    body.battle-active .aura-side-wrap:hover .battle-tip {
+    body.battle-active .aura-side-wrap:hover .battle-tip,
+    body.battle-active .stun-badge:hover .battle-tip,
+    body.battle-active .guard-badge:hover .battle-tip,
+    body.battle-active .mana-shield-badge:hover .battle-tip,
+    body.battle-active .reflect-badge:hover .battle-tip,
+    body.battle-active .curse-badge:hover .battle-tip,
+    body.battle-active .plague-badge:hover .battle-tip,
+    body.battle-active .ignite-badge:hover .battle-tip,
+    body.battle-active .possess-badge:hover .battle-tip {
         opacity: 0;
         visibility: hidden;
     }
@@ -3703,7 +3754,15 @@ button.mode-card {
     body.battle-active .tip-open .battle-tip,
     body.battle-active .passive-chip.tip-open .battle-tip,
     body.battle-active .skill-btn-wrap.tip-open .battle-tip,
-    body.battle-active .aura-side-wrap.tip-open .battle-tip {
+    body.battle-active .aura-side-wrap.tip-open .battle-tip,
+    body.battle-active .stun-badge.tip-open .battle-tip,
+    body.battle-active .guard-badge.tip-open .battle-tip,
+    body.battle-active .mana-shield-badge.tip-open .battle-tip,
+    body.battle-active .reflect-badge.tip-open .battle-tip,
+    body.battle-active .curse-badge.tip-open .battle-tip,
+    body.battle-active .plague-badge.tip-open .battle-tip,
+    body.battle-active .ignite-badge.tip-open .battle-tip,
+    body.battle-active .possess-badge.tip-open .battle-tip {
         opacity: 1;
         visibility: visible;
         transform: none;

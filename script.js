@@ -9,10 +9,14 @@ function turnsLabel(n){
   return `${n} ходов`;
 }
 
-function statusBadgeHtml(icon, name, turns, stacks){
+function statusBadgeHtml(icon, name, turns, stacks, desc=''){
   const stackHtml = stacks ? `<span class="status-stacks">${stacks}</span>` : '';
   const timeHtml = turns ? `<span class="status-time">${turns}</span>` : '';
-  return `<span class="status-icon">${icon}</span><span class="status-label">${name}</span>${stackHtml}${timeHtml}`;
+  const bits = [];
+  if(stacks) bits.push(`Стаки: ${stacks}`);
+  if(turns) bits.push(`Осталось: ${turnsLabel(turns)}`);
+  const detail = [desc, bits.join('. ')].filter(Boolean).join(' ');
+  return `<span class="status-icon">${icon}</span><span class="status-label">${name}</span>${stackHtml}${timeHtml}${battleTipHtml(name, detail)}`;
 }
 
 function escapeHtml(value){
@@ -1053,7 +1057,7 @@ class UIRenderer {
 
       card.innerHTML = `
         <div class="cs-left">
-          <div class="cs-portrait"><img src="${cls.portrait}" alt="${cls.name}"><div class="cs-name">${cls.name}</div></div>
+          <div class="cs-portrait"><img src="${cls.portrait}" alt="${cls.name}" draggable="false"><div class="cs-name">${cls.name}</div></div>
           <div class="cs-stats">
             <span>❤️ <b>${cls.stats.maxHp ?? GC.BASE_STATS.maxHp}</b></span>
             <span>⚔️ <b>${cls.stats.damage ?? GC.BASE_STATS.damage}</b></span>
@@ -1175,7 +1179,7 @@ class UIRenderer {
     if(!el) return;
 
     const cls = GC.CLASSES[char.classId] || {};
-    el.querySelector('.char-portrait').innerHTML   = char.portrait ? `<img src="${char.portrait}" alt="${char.name}">` : '';
+    el.querySelector('.char-portrait').innerHTML   = char.portrait ? `<img src="${char.portrait}" alt="${char.name}" draggable="false">` : '';
     el.querySelector('.char-name').textContent       = char.name;
     el.querySelector('.char-class-label').textContent= char.mimicActive
       ? `Облик: ${GC.CLASSES[char.mimicClassId]?.name || cls.name || ''}`
@@ -1215,38 +1219,37 @@ class UIRenderer {
     }
 
     const stunEl = document.getElementById(`${side}-stun`);
-    if(stunEl){ stunEl.style.display = char.stunTurns > 0 ? 'flex' : 'none'; stunEl.innerHTML = statusBadgeHtml('💤', 'Оглушён', char.stunTurns); stunEl.title = `Оглушён, ${char.stunTurns}`; }
+    if(stunEl){ stunEl.style.display = char.stunTurns > 0 ? 'flex' : 'none'; stunEl.innerHTML = statusBadgeHtml('💤', 'Оглушён', char.stunTurns, 0, 'Персонаж пропускает ход.'); }
 
     const guardEl = document.getElementById(`${side}-guard`);
-    if(guardEl){ guardEl.style.display = char.counterBlockTurns > 0 ? 'flex' : 'none'; guardEl.innerHTML = statusBadgeHtml('🛡️', 'Оборона', char.counterBlockTurns); guardEl.title = `Оборона, ${char.counterBlockTurns}`; }
+    if(guardEl){ guardEl.style.display = char.counterBlockTurns > 0 ? 'flex' : 'none'; guardEl.innerHTML = statusBadgeHtml('🛡️', 'Оборона', char.counterBlockTurns, 0, 'Блок и контратака срабатывают всегда.'); }
 
     const offenseEl = document.getElementById(`${side}-offense`);
     if(offenseEl){
       const auraIcon = char.aura === 'attack' ? '⚔️' : char.aura === 'defense' ? '🛡️' : '';
       const auraName = char.aura === 'attack' ? 'Аура атаки' : char.aura === 'defense' ? 'Аура защиты' : '';
       offenseEl.style.display = auraName ? 'flex' : 'none';
-      offenseEl.innerHTML = auraName ? statusBadgeHtml(auraIcon, auraName) : '';
-      offenseEl.title = auraName;
+      offenseEl.innerHTML = auraName ? statusBadgeHtml(auraIcon, auraName, 0, 0, char.aura === 'attack' ? 'Руны брони наносят урон противнику.' : 'Руны брони дают вдвое больше брони.') : '';
     }
 
     const shieldEl = document.getElementById(`${side}-manashield`);
-    if(shieldEl){ shieldEl.style.display = char.manaShieldTurns > 0 ? 'flex' : 'none'; shieldEl.innerHTML = statusBadgeHtml('🔮', 'Щит маны', char.manaShieldTurns); shieldEl.title = `Щит маны, ${char.manaShieldTurns}`; }
+    if(shieldEl){ shieldEl.style.display = char.manaShieldTurns > 0 ? 'flex' : 'none'; shieldEl.innerHTML = statusBadgeHtml('🔮', 'Щит маны', char.manaShieldTurns, 0, 'Входящий урон поглощается маной вместо HP.'); }
 
     const reflectEl = document.getElementById(`${side}-reflect`);
-    if(reflectEl){ reflectEl.style.display = char.reflectTurns > 0 ? 'flex' : 'none'; reflectEl.innerHTML = statusBadgeHtml('🪞', 'Отражение', char.reflectTurns); reflectEl.title = `Отражение, ${char.reflectTurns}`; }
+    if(reflectEl){ reflectEl.style.display = char.reflectTurns > 0 ? 'flex' : 'none'; reflectEl.innerHTML = statusBadgeHtml('🪞', 'Отражение', char.reflectTurns, 0, 'Входящий урон отражается обратно.'); }
 
     const curseEl = document.getElementById(`${side}-curse`);
     if(curseEl){
       const hasCurse = char.curse && char.curse.turns > 0;
       curseEl.style.display = hasCurse ? 'flex' : 'none';
-      if(hasCurse){ curseEl.innerHTML = statusBadgeHtml('🩻', 'Проклятье', char.curse.turns); curseEl.title = `Проклятье, ${char.curse.turns}`; }
+      if(hasCurse) curseEl.innerHTML = statusBadgeHtml('🩻', 'Проклятье', char.curse.turns, 0, 'Каждый ход снимает долю HP.');
     }
 
     const plagueEl = document.getElementById(`${side}-plague`);
     if(plagueEl){
       const hasPlague = char.plagueStacks > 0 && char.plagueTurns > 0;
       plagueEl.style.display = hasPlague ? 'flex' : 'none';
-      if(hasPlague){ plagueEl.innerHTML = statusBadgeHtml('🦠', 'Чума', char.plagueTurns, char.plagueStacks); plagueEl.title = `Чума ×${char.plagueStacks}, ${char.plagueTurns}`; }
+      if(hasPlague) plagueEl.innerHTML = statusBadgeHtml('🦠', 'Чума', char.plagueTurns, char.plagueStacks, 'Каждый ход снимает HP за каждый стак.');
     }
 
     const igniteEl = document.getElementById(`${side}-ignite`);
@@ -1256,8 +1259,7 @@ class UIRenderer {
       igniteEl.style.display = hasIgnite ? 'flex' : 'none';
       if(hasIgnite){
         const left = Math.max(...timers);
-        igniteEl.innerHTML = statusBadgeHtml('🔥', 'Воспламенение', left, timers.length);
-        igniteEl.title = `Воспламенение ×${timers.length}, ${left}`;
+        igniteEl.innerHTML = statusBadgeHtml('🔥', 'Воспламенение', left, timers.length, 'Каждый стак в конце хода наносит урон огнём.');
       }
     }
 
@@ -1265,7 +1267,7 @@ class UIRenderer {
     if(possessEl){
       const hasPossess = char.possessTurns > 0;
       possessEl.style.display = hasPossess ? 'flex' : 'none';
-      if(hasPossess){ possessEl.innerHTML = statusBadgeHtml('😈', 'Одержимость', char.possessTurns); possessEl.title = `Одержимость, ${char.possessTurns}`; }
+      if(hasPossess) possessEl.innerHTML = statusBadgeHtml('😈', 'Одержимость', char.possessTurns, 0, 'Игрок за демона ходит и за этого персонажа.');
     }
 
     if(side === 'player') this._renderPlayerSkills(char);
@@ -1409,7 +1411,7 @@ class UIRenderer {
         const isSel = this.selected && this.selected.r===r && this.selected.c===c;
         const isNew = movedCells && movedCells.has(`${r},${c}`);
         cell.className = `gem-cell ${gem ? GEM_CLASS[gem.type] : ''} ${!canClick?'locked':''} ${isSel?'selected':''} ${isNew?'gem-fall':''}`.trim();
-        if(gem) cell.innerHTML = `<img src="${GEM_IMG[gem.type]}" alt="${GEM_EMOJI[gem.type]}">`;
+        if(gem) cell.innerHTML = `<img src="${GEM_IMG[gem.type]}" alt="${GEM_EMOJI[gem.type]}" draggable="false">`;
         if(canClick && gem) cell.addEventListener('click', ()=>this._onGemClick(r,c));
         boardEl.appendChild(cell);
       }
@@ -3087,24 +3089,30 @@ class Game {
     const closeTips = () => {
       openHost = null;
       castOnTap = false;
-      document.querySelectorAll('.tip-open').forEach(el => {
-        el.classList.remove('tip-open');
-        const tip = el.querySelector('.battle-tip');
-        if(!tip) return;
+      document.querySelectorAll('.battle-tip.is-portal').forEach(tip => {
+        tip.classList.remove('is-portal');
         tip.style.removeProperty('--tip-left');
         tip.style.removeProperty('--tip-top');
+        if(tip._home) tip._home.appendChild(tip);
       });
+      document.querySelectorAll('.tip-open').forEach(el => el.classList.remove('tip-open'));
     };
     const openTip = (host) => {
       closeTips();
       openHost = host;
       host.classList.add('tip-open');
-      this._placeMobileTip(host);
+      const tip = host.querySelector('.battle-tip');
+      if(tip){
+        tip._home = host;
+        tip.classList.add('is-portal');
+        document.body.appendChild(tip);
+      }
+      this._placeMobileTip(host, tip);
     };
     document.addEventListener('pointerdown', (e) => {
       if(!document.body.classList.contains('battle-active')) return;
       if(!window.matchMedia('(pointer: coarse)').matches && !this._mobileBattleLayout()) return;
-      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap');
+      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge');
       if(!host){
         if(openHost) closeTips();
         return;
@@ -3127,7 +3135,7 @@ class Game {
     document.addEventListener('click', (e) => {
       if(!document.body.classList.contains('battle-active')) return;
       if(!window.matchMedia('(pointer: coarse)').matches && !this._mobileBattleLayout()) return;
-      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap');
+      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge');
       if(!host) return;
       if(castOnTap && openHost === host){
         castOnTap = false;
@@ -3139,8 +3147,7 @@ class Game {
     }, true);
   }
 
-  _placeMobileTip(host){
-    const tip = host.querySelector('.battle-tip');
+  _placeMobileTip(host, tip = host.querySelector('.battle-tip')){
     if(!tip) return;
     const rect = host.getBoundingClientRect();
     const tipW = Math.min(220, window.innerWidth - 16);
@@ -3192,4 +3199,10 @@ class Game {
 
 /* ── Bootstrap ──────────────────────────────────── */
 let game;
-window.addEventListener('DOMContentLoaded', ()=>{ game = new Game(); });
+window.addEventListener('DOMContentLoaded', ()=>{
+  game = new Game();
+  document.addEventListener('dragstart', (e) => {
+    if(e.target && e.target.closest && e.target.closest('img')) e.preventDefault();
+  });
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+});
