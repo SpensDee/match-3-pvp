@@ -9,6 +9,12 @@ function turnsLabel(n){
   return `${n} ходов`;
 }
 
+function statusBadgeHtml(icon, name, turns, stacks){
+  const stackHtml = stacks ? `<span class="status-stacks">${stacks}</span>` : '';
+  const timeHtml = turns ? `<span class="status-time">${turns}</span>` : '';
+  return `<span class="status-icon">${icon}</span><span class="status-label">${name}</span>${stackHtml}${timeHtml}`;
+}
+
 function escapeHtml(value){
   return String(value)
     .replace(/&/g, '&amp;')
@@ -17,14 +23,17 @@ function escapeHtml(value){
     .replace(/"/g, '&quot;');
 }
 
-function battleTipHtml(name, desc, cooldown=0){
+function battleTipHtml(name, desc, cooldown=0, mana=null){
   const cleanDesc = cooldown > 0
     ? String(desc).replace(/\s*Откат:\s*\d+\s*ход(?:ов|а)?\.?\s*$/i, '').trim()
     : desc;
+  const manaHtml = mana == null
+    ? ''
+    : `<span class="battle-tip-mana">${mana > 0 ? `${mana} маны` : 'Без маны'}</span>`;
   const cd = cooldown > 0
     ? `<span class="battle-tip-cd">Откат: ${turnsLabel(cooldown)}</span>`
     : '';
-  return `<span class="battle-tip"><span class="battle-tip-name">${name}</span><span class="battle-tip-desc">${cleanDesc}</span>${cd}</span>`;
+  return `<span class="battle-tip"><span class="battle-tip-name">${name}</span>${manaHtml}<span class="battle-tip-desc">${cleanDesc}</span>${cd}</span>`;
 }
 
 /* ══ SOUND MANAGER ═══════════════════════════════════ */
@@ -1206,56 +1215,57 @@ class UIRenderer {
     }
 
     const stunEl = document.getElementById(`${side}-stun`);
-    if(stunEl){ stunEl.style.display = char.stunTurns > 0 ? 'block' : 'none'; stunEl.textContent = `💤 Оглушён (${char.stunTurns} хода)`; }
+    if(stunEl){ stunEl.style.display = char.stunTurns > 0 ? 'flex' : 'none'; stunEl.innerHTML = statusBadgeHtml('💤', 'Оглушён', char.stunTurns); stunEl.title = `Оглушён, ${char.stunTurns}`; }
 
     const guardEl = document.getElementById(`${side}-guard`);
-    if(guardEl){ guardEl.style.display = char.counterBlockTurns > 0 ? 'block' : 'none'; guardEl.innerHTML = `🛡️ Оборона: <span>${char.counterBlockTurns}</span> хода`; }
+    if(guardEl){ guardEl.style.display = char.counterBlockTurns > 0 ? 'flex' : 'none'; guardEl.innerHTML = statusBadgeHtml('🛡️', 'Оборона', char.counterBlockTurns); guardEl.title = `Оборона, ${char.counterBlockTurns}`; }
 
     const offenseEl = document.getElementById(`${side}-offense`);
     if(offenseEl){
-      const auraLabel = char.aura === 'attack' ? '⚔️ Аура атаки'
-                      : char.aura === 'defense' ? '🛡️ Аура защиты'
-                      : '';
-      offenseEl.style.display = auraLabel ? 'block' : 'none';
-      offenseEl.textContent = auraLabel;
+      const auraIcon = char.aura === 'attack' ? '⚔️' : char.aura === 'defense' ? '🛡️' : '';
+      const auraName = char.aura === 'attack' ? 'Аура атаки' : char.aura === 'defense' ? 'Аура защиты' : '';
+      offenseEl.style.display = auraName ? 'flex' : 'none';
+      offenseEl.innerHTML = auraName ? statusBadgeHtml(auraIcon, auraName) : '';
+      offenseEl.title = auraName;
     }
 
     const shieldEl = document.getElementById(`${side}-manashield`);
-    if(shieldEl){ shieldEl.style.display = char.manaShieldTurns > 0 ? 'block' : 'none'; shieldEl.innerHTML = `🔮 Щит маны: <span>${char.manaShieldTurns}</span> хода`; }
+    if(shieldEl){ shieldEl.style.display = char.manaShieldTurns > 0 ? 'flex' : 'none'; shieldEl.innerHTML = statusBadgeHtml('🔮', 'Щит маны', char.manaShieldTurns); shieldEl.title = `Щит маны, ${char.manaShieldTurns}`; }
 
     const reflectEl = document.getElementById(`${side}-reflect`);
-    if(reflectEl){ reflectEl.style.display = char.reflectTurns > 0 ? 'block' : 'none'; reflectEl.innerHTML = `🪞 Отражение: <span>${char.reflectTurns}</span> хода`; }
+    if(reflectEl){ reflectEl.style.display = char.reflectTurns > 0 ? 'flex' : 'none'; reflectEl.innerHTML = statusBadgeHtml('🪞', 'Отражение', char.reflectTurns); reflectEl.title = `Отражение, ${char.reflectTurns}`; }
 
     const curseEl = document.getElementById(`${side}-curse`);
     if(curseEl){
       const hasCurse = char.curse && char.curse.turns > 0;
-      curseEl.style.display = hasCurse ? 'block' : 'none';
-      if(hasCurse) curseEl.innerHTML = `🩻 Проклятье: <span>${char.curse.turns}</span> хода (${Math.round(char.curse.hpPercent*100)}%/ход)`;
+      curseEl.style.display = hasCurse ? 'flex' : 'none';
+      if(hasCurse){ curseEl.innerHTML = statusBadgeHtml('🩻', 'Проклятье', char.curse.turns); curseEl.title = `Проклятье, ${char.curse.turns}`; }
     }
 
     const plagueEl = document.getElementById(`${side}-plague`);
     if(plagueEl){
       const hasPlague = char.plagueStacks > 0 && char.plagueTurns > 0;
-      plagueEl.style.display = hasPlague ? 'block' : 'none';
-      if(hasPlague) plagueEl.innerHTML = `🦠 Чума ×${char.plagueStacks} (${char.plagueTurns} ход)`;
+      plagueEl.style.display = hasPlague ? 'flex' : 'none';
+      if(hasPlague){ plagueEl.innerHTML = statusBadgeHtml('🦠', 'Чума', char.plagueTurns, char.plagueStacks); plagueEl.title = `Чума ×${char.plagueStacks}, ${char.plagueTurns}`; }
     }
 
     const igniteEl = document.getElementById(`${side}-ignite`);
     if(igniteEl){
       const timers = Array.isArray(char.igniteTimers) ? char.igniteTimers : [];
       const hasIgnite = timers.length > 0;
-      igniteEl.style.display = hasIgnite ? 'block' : 'none';
+      igniteEl.style.display = hasIgnite ? 'flex' : 'none';
       if(hasIgnite){
-        const left = [...timers].sort((a,b)=>b-a).join('/');
-        igniteEl.innerHTML = `🔥 Воспламенение ×${timers.length} (−${char.igniteDamage * timers.length} HP/ход, ${left} хода)`;
+        const left = Math.max(...timers);
+        igniteEl.innerHTML = statusBadgeHtml('🔥', 'Воспламенение', left, timers.length);
+        igniteEl.title = `Воспламенение ×${timers.length}, ${left}`;
       }
     }
 
     const possessEl = document.getElementById(`${side}-possess`);
     if(possessEl){
       const hasPossess = char.possessTurns > 0;
-      possessEl.style.display = hasPossess ? 'block' : 'none';
-      if(hasPossess) possessEl.innerHTML = `😈 Одержимость: ${turnsLabel(char.possessTurns)}`;
+      possessEl.style.display = hasPossess ? 'flex' : 'none';
+      if(hasPossess){ possessEl.innerHTML = statusBadgeHtml('😈', 'Одержимость', char.possessTurns); possessEl.title = `Одержимость, ${char.possessTurns}`; }
     }
 
     if(side === 'player') this._renderPlayerSkills(char);
@@ -1294,7 +1304,7 @@ class UIRenderer {
       btn.addEventListener('click', ()=>{ SFX.play('skill'); this.game.useSkill(skillId); });
       const wrap = document.createElement('div');
       wrap.className = 'skill-btn-wrap';
-      wrap.innerHTML = battleTipHtml(name, sk.desc, sk.cooldown ?? 0);
+      wrap.innerHTML = battleTipHtml(name, sk.desc, sk.cooldown ?? 0, manaCost);
       wrap.prepend(btn);
       el.appendChild(wrap);
     }
@@ -1326,7 +1336,7 @@ class UIRenderer {
       if(interactive) btn.addEventListener('click', ()=>{ SFX.play('skill'); this.game.useSkill(skillId); });
       const wrap = document.createElement('div');
       wrap.className = 'skill-btn-wrap';
-      wrap.innerHTML = battleTipHtml(name, sk.desc, sk.cooldown ?? 0);
+      wrap.innerHTML = battleTipHtml(name, sk.desc, sk.cooldown ?? 0, manaCost);
       wrap.prepend(btn);
       el.appendChild(wrap);
     }
@@ -1380,7 +1390,7 @@ class UIRenderer {
       }
       const wrap = document.createElement('div');
       wrap.className = 'aura-side-wrap';
-      wrap.innerHTML = battleTipHtml(name, sk.desc, sk.cooldown ?? 0);
+      wrap.innerHTML = battleTipHtml(name, sk.desc, sk.cooldown ?? 0, sk.manaCost ?? 0);
       wrap.prepend(btn);
       toggle.appendChild(wrap);
     }
@@ -1536,7 +1546,7 @@ class Game {
     this._deathTimeout     = null;
     this._undyingTimeout   = null;
     this._undyingPlaying   = false;
-    this._bindFullscreen();
+    this._bindCardFlip();
     this._undyingDoneQueue = [];
     this._hellPresenceKey  = null;
     this.autoBattle        = false;
@@ -2938,44 +2948,64 @@ class Game {
     const dock = document.getElementById('battle-dock');
     const slot = document.getElementById('battle-dock-skills');
     const header = document.querySelector('.game-header');
+    const meta = document.getElementById('battle-meta');
     const back = document.getElementById('battle-back-btn');
     const turn = document.getElementById('turn-line');
     const auto = document.getElementById('auto-battle-btn');
-    const full = document.getElementById('battle-fullscreen-btn');
-    if(!dock || !slot || !header || !back || !turn || !auto || !full) return;
+    if(!dock || !slot || !header || !meta || !back || !turn || !auto) return;
 
     const mobile = this._mobileBattleLayout();
     const human = this._humanSide();
     if(human) this._dockSide = human;
     const dockSide = this._dockSide || 'player';
 
-    const order = dockSide === 'ai' ? ['ai', 'player'] : ['player', 'ai'];
     slot.dataset.side = dockSide;
-    for(const side of order){
+    for(const side of ['player', 'ai']){
       const home = document.querySelector(`#${side}-panel .skills-block`);
       if(!home) continue;
-      const target = mobile ? slot : home;
+      const target = mobile && side === dockSide ? slot : home;
       for(const id of [`${side}-passives`, `${side}-skills`, `${side}-auras`]){
         const node = document.getElementById(id);
         if(node && node.parentElement !== target) target.appendChild(node);
       }
-      home.classList.toggle('is-away', mobile);
+      home.classList.toggle('is-away', mobile && side === dockSide);
     }
 
     if(mobile){
       dock.hidden = false;
-      dock.insertBefore(back, slot);
-      dock.insertBefore(turn, slot);
-      dock.appendChild(full);
+      meta.hidden = false;
+      dock.appendChild(slot);
       dock.appendChild(auto);
+      meta.appendChild(back);
+      meta.appendChild(turn);
     }else{
       dock.hidden = true;
+      meta.hidden = true;
       header.appendChild(back);
       header.appendChild(turn);
-      header.appendChild(full);
       header.appendChild(auto);
+      document.querySelectorAll('.char-panel.is-flipped').forEach(panel => panel.classList.remove('is-flipped'));
     }
     document.body.classList.toggle('battle-dock-on', mobile);
+  }
+
+  _bindCardFlip(){
+    if(this._flipBound) return;
+    this._flipBound = true;
+    document.addEventListener('click', (e) => {
+      if(!this._mobileBattleLayout()) return;
+      const btn = e.target.closest('.card-info-btn');
+      if(btn){
+        btn.closest('.char-panel')?.classList.toggle('is-flipped');
+        return;
+      }
+      if(e.target.closest('.status-badge, .status-row, .skill-btn, .skill-btn-wrap, .passive-chip, .aura-block, button')) return;
+      const panel = e.target.closest('.char-panel');
+      if(!panel) return;
+      if(panel.id === 'ai-panel' || panel.classList.contains('is-flipped')){
+        panel.classList.toggle('is-flipped');
+      }
+    });
   }
 
   _fullscreenActive(){
@@ -3037,6 +3067,7 @@ class Game {
     if(hint) hint.hidden = true;
     this._bindMobileTips();
     this._bindBattleLayout();
+    this._bindCardFlip();
     this._syncBattleDock();
   }
 
@@ -3051,11 +3082,11 @@ class Game {
   _bindMobileTips(){
     if(this._tipsBound) return;
     this._tipsBound = true;
-    let timer = null;
-    let opened = false;
+    let openHost = null;
+    let castOnTap = false;
     const closeTips = () => {
-      clearTimeout(timer);
-      timer = null;
+      openHost = null;
+      castOnTap = false;
       document.querySelectorAll('.tip-open').forEach(el => {
         el.classList.remove('tip-open');
         const tip = el.querySelector('.battle-tip');
@@ -3064,24 +3095,45 @@ class Game {
         tip.style.removeProperty('--tip-top');
       });
     };
+    const openTip = (host) => {
+      closeTips();
+      openHost = host;
+      host.classList.add('tip-open');
+      this._placeMobileTip(host);
+    };
     document.addEventListener('pointerdown', (e) => {
       if(!document.body.classList.contains('battle-active')) return;
-      if(!window.matchMedia('(pointer: coarse)').matches) return;
+      if(!window.matchMedia('(pointer: coarse)').matches && !this._mobileBattleLayout()) return;
+      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap');
+      if(!host){
+        if(openHost) closeTips();
+        return;
+      }
+      if(openHost === host && host.classList.contains('skill-btn-wrap')){
+        const btn = host.querySelector('.skill-btn');
+        castOnTap = !!(btn && !btn.disabled);
+        if(!castOnTap) openTip(host);
+        return;
+      }
+      if(openHost === host && host.classList.contains('aura-side-wrap')){
+        const btn = host.querySelector('.aura-side');
+        castOnTap = !!(btn && !btn.disabled);
+        if(!castOnTap) openTip(host);
+        return;
+      }
+      openTip(host);
+      castOnTap = false;
+    });
+    document.addEventListener('click', (e) => {
+      if(!document.body.classList.contains('battle-active')) return;
+      if(!window.matchMedia('(pointer: coarse)').matches && !this._mobileBattleLayout()) return;
       const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap');
       if(!host) return;
-      opened = false;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        host.classList.add('tip-open');
-        opened = true;
-        this._placeMobileTip(host);
-      }, 380);
-    });
-    document.addEventListener('pointerup', closeTips);
-    document.addEventListener('pointercancel', closeTips);
-    document.addEventListener('click', (e) => {
-      if(!opened) return;
-      opened = false;
+      if(castOnTap && openHost === host){
+        castOnTap = false;
+        closeTips();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
     }, true);
@@ -3104,6 +3156,7 @@ class Game {
   _leaveBattleView(){
     document.body.classList.remove('battle-active');
     this._dockSide = 'player';
+    document.querySelectorAll('.char-panel.is-flipped').forEach(panel => panel.classList.remove('is-flipped'));
     this._syncBattleDock();
     const hint = document.getElementById('rotate-hint');
     if(hint) hint.hidden = true;

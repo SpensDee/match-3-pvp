@@ -552,6 +552,19 @@ body::before {
     transition: border-color .25s, box-shadow .25s, outline-color .25s, background .25s;
 }
 
+.card-info-btn {
+    display: none;
+}
+
+.card-flip,
+.card-face {
+    display: contents;
+}
+
+.battle-meta {
+    display: none;
+}
+
 .char-panel.is-active-turn,
 .char-panel.player-side.is-active-turn,
 .char-panel.ai-side.is-active-turn {
@@ -569,6 +582,8 @@ body::before {
     align-items: center;
     gap: 5px;
     margin-bottom: 8px;
+    position: relative;
+    width: 100%;
 }
 
 .char-portrait {
@@ -719,6 +734,53 @@ body::before {
     font-weight: 700;
     text-align: center;
     margin-bottom: 4px;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    flex-wrap: nowrap;
+}
+
+.status-icon {
+    display: inline;
+    line-height: 1;
+}
+
+.status-row {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+}
+
+.status-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.status-stacks,
+.status-time {
+    flex: 0 0 auto;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    line-height: 1;
+    color: #fff;
+}
+
+.status-stacks {
+    background: rgba(255, 255, 255, .16);
+    border: 1px solid rgba(255, 255, 255, .28);
+}
+
+.status-time {
+    background: rgba(8, 10, 18, .72);
+    border: 1px solid rgba(255, 255, 255, .22);
 }
 
 .stun-badge {
@@ -1214,6 +1276,11 @@ body::before {
 
 .battle-tip-name {
     font-weight: 700;
+}
+
+.battle-tip-mana {
+    font-size: 12px;
+    color: #9ec4ff;
 }
 
 .battle-tip-desc {
@@ -2905,11 +2972,105 @@ button.mode-card {
         min-height: 0;
     }
 
+    body.battle-active .char-panel {
+        perspective: 900px;
+        padding: 8px;
+        min-height: 0;
+    }
+
+    body.battle-active .char-panel.is-flipped > .card-info-btn {
+        display: none;
+    }
+
+    body.battle-active .card-info-btn {
+        display: grid;
+        place-items: center;
+        position: absolute;
+        top: 6px;
+        right: 6px;
+        bottom: auto;
+        z-index: 4;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 1px solid rgba(232, 192, 64, .7);
+        border-radius: 50%;
+        background: rgba(12, 8, 18, .88);
+        color: #f0d78a;
+        font-family: 'Cinzel', serif;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+    }
+
+    body.battle-active .ai-side .card-info-btn {
+        right: auto;
+        left: 6px;
+    }
+
+    body.battle-active .card-flip {
+        display: block;
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 0;
+        transform-style: preserve-3d;
+        transition: transform .42s ease;
+    }
+
+    body.battle-active .char-panel.is-flipped .card-flip {
+        transform: rotateY(180deg);
+    }
+
+    body.battle-active .card-face {
+        display: flex;
+        flex-direction: column;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+    }
+
+    body.battle-active .card-back {
+        position: absolute;
+        inset: 0;
+        transform: rotateY(180deg);
+        overflow: auto;
+        padding-top: 2px;
+    }
+
+    body.battle-active .card-back .card-info-btn {
+        top: 0;
+        bottom: auto;
+    }
+
+    body.battle-active .card-back .stats-grid {
+        grid-template-columns: 1fr;
+        margin-top: 22px;
+        padding-top: 0;
+        border-top: 0;
+        font-size: 12px;
+        gap: 3px;
+    }
+
+    body.battle-active .card-back .skills-title,
+    body.battle-active .card-back .aura-title {
+        display: none;
+    }
+
+    body.battle-active .card-back .skill-btn {
+        width: 34px;
+        height: 34px;
+    }
+
+    body.battle-active .card-back .passive-chip {
+        width: 26px;
+        height: 26px;
+    }
+
     body.battle-active .char-portrait {
         width: 100%;
         height: auto;
         aspect-ratio: 3 / 4;
-        max-height: 112px;
+        max-height: 148px;
     }
 
     body.battle-active .char-name {
@@ -2920,9 +3081,81 @@ button.mode-card {
         display: none;
     }
 
-    body.battle-active .stats-grid {
-        font-size: 11px;
-        gap: 2px 6px;
+    body.battle-active .status-row {
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        right: 3px;
+        z-index: 3;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        gap: 3px;
+        width: auto;
+        pointer-events: none;
+    }
+
+    body.battle-active .ai-side .status-row {
+        justify-content: flex-end;
+    }
+
+    body.battle-active .stun-badge,
+    body.battle-active .guard-badge,
+    body.battle-active .mana-shield-badge,
+    body.battle-active .reflect-badge,
+    body.battle-active .curse-badge,
+    body.battle-active .plague-badge,
+    body.battle-active .ignite-badge,
+    body.battle-active .possess-badge {
+        position: relative;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        margin: 0;
+        border-radius: 50%;
+        border-width: 1.5px;
+        background: rgba(8, 6, 14, .9);
+        font-size: 12px;
+        line-height: 1;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, .75);
+        pointer-events: auto;
+    }
+
+    body.battle-active .status-icon {
+        display: block;
+        font-size: 12px;
+        line-height: 1;
+    }
+
+    body.battle-active .status-label {
+        display: none;
+    }
+
+    body.battle-active .status-stacks,
+    body.battle-active .status-time {
+        position: absolute;
+        min-width: 11px;
+        height: 11px;
+        padding: 0 1px;
+        font-size: 8px;
+        font-weight: 800;
+        border-width: 1px;
+    }
+
+    body.battle-active .status-stacks {
+        top: -3px;
+        left: -3px;
+        background: #f0c14a;
+        border-color: #7a5410;
+        color: #1a1204;
+    }
+
+    body.battle-active .status-time {
+        right: -3px;
+        bottom: -3px;
+        background: #12141c;
+        border-color: rgba(255, 255, 255, .45);
+        color: #fff;
     }
 
     body.battle-active .gem-board {
@@ -2952,6 +3185,14 @@ button.mode-card {
         background: rgba(8, 6, 18, .72);
     }
 
+    body.battle-active .battle-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+    }
+
     body.battle-active .battle-dock-skills {
         display: flex;
         flex-wrap: wrap;
@@ -2970,6 +3211,25 @@ button.mode-card {
         width: 30px;
         height: 30px;
     }
+
+    body.battle-active .battle-tip {
+        position: fixed;
+        left: var(--tip-left, 8px);
+        top: var(--tip-top, 8px);
+        bottom: auto;
+        transform: none;
+        max-width: min(220px, calc(100vw - 16px));
+        z-index: 2000;
+    }
+
+    body.battle-active .tip-open .battle-tip,
+    body.battle-active .passive-chip.tip-open .battle-tip,
+    body.battle-active .skill-btn-wrap.tip-open .battle-tip,
+    body.battle-active .aura-side-wrap.tip-open .battle-tip {
+        opacity: 1;
+        visibility: visible;
+        transform: none;
+    }
 }
 
 @media (orientation: landscape) and (max-height: 560px) {
@@ -2983,7 +3243,7 @@ button.mode-card {
     }
 
     body.battle-active #app {
-        --battle-row: calc(100dvh - 16px - 78px - 6px);
+        --battle-row: calc(100dvh - 16px - 64px - 6px);
         width: max-content;
         min-width: 100%;
         max-width: none;
@@ -3017,6 +3277,83 @@ button.mode-card {
         border-radius: 12px;
         overflow: hidden;
         backdrop-filter: none;
+        perspective: 900px;
+    }
+
+    body.battle-active .card-info-btn {
+        display: grid;
+        place-items: center;
+        position: absolute;
+        top: 5px;
+        right: 5px;
+        bottom: auto;
+        z-index: 4;
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        border: 1px solid rgba(232, 192, 64, .7);
+        border-radius: 50%;
+        background: rgba(12, 8, 18, .88);
+        color: #f0d78a;
+        font-family: 'Cinzel', serif;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+    }
+
+    body.battle-active .ai-side .card-info-btn {
+        right: auto;
+        left: 5px;
+    }
+
+    body.battle-active .char-panel.is-flipped > .card-info-btn {
+        display: none;
+    }
+
+    body.battle-active .card-flip {
+        display: flex;
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 0;
+        transform-style: preserve-3d;
+        transition: transform .42s ease;
+    }
+
+    body.battle-active .char-panel.is-flipped .card-flip {
+        transform: rotateY(180deg);
+    }
+
+    body.battle-active .card-face {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        min-height: 0;
+        flex: 1 1 auto;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+    }
+
+    body.battle-active .card-back {
+        position: absolute;
+        inset: 0;
+        transform: rotateY(180deg);
+        overflow: auto;
+    }
+
+    body.battle-active .card-back .card-info-btn {
+        top: 0;
+        bottom: auto;
+    }
+
+    body.battle-active .card-back .stats-grid {
+        margin-top: 20px;
+        padding-top: 0;
+        border-top: 0;
+    }
+
+    body.battle-active .card-back .skills-block {
+        margin-top: 4px;
     }
 
     body.battle-active .portrait-area {
@@ -3079,6 +3416,83 @@ button.mode-card {
         line-height: 1.2;
         margin: 0;
         padding-top: 3px;
+    }
+
+    body.battle-active .status-row {
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        right: 3px;
+        z-index: 3;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        gap: 3px;
+        width: auto;
+        pointer-events: none;
+    }
+
+    body.battle-active .ai-side .status-row {
+        justify-content: flex-end;
+    }
+
+    body.battle-active .stun-badge,
+    body.battle-active .guard-badge,
+    body.battle-active .mana-shield-badge,
+    body.battle-active .reflect-badge,
+    body.battle-active .curse-badge,
+    body.battle-active .plague-badge,
+    body.battle-active .ignite-badge,
+    body.battle-active .possess-badge {
+        position: relative;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        margin: 0;
+        border-radius: 50%;
+        border-width: 1.5px;
+        background: rgba(8, 6, 14, .9);
+        font-size: 12px;
+        line-height: 1;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, .75);
+        pointer-events: auto;
+    }
+
+    body.battle-active .status-icon {
+        display: block;
+        font-size: 12px;
+        line-height: 1;
+    }
+
+    body.battle-active .status-label {
+        display: none;
+    }
+
+    body.battle-active .status-stacks,
+    body.battle-active .status-time {
+        position: absolute;
+        min-width: 11px;
+        height: 11px;
+        padding: 0 1px;
+        font-size: 8px;
+        font-weight: 800;
+        border-width: 1px;
+    }
+
+    body.battle-active .status-stacks {
+        top: -3px;
+        left: -3px;
+        background: #f0c14a;
+        border-color: #7a5410;
+        color: #1a1204;
+    }
+
+    body.battle-active .status-time {
+        right: -3px;
+        bottom: -3px;
+        background: #12141c;
+        border-color: rgba(255, 255, 255, .45);
+        color: #fff;
     }
 
     body.battle-active .skills-block.is-away {
@@ -3152,24 +3566,35 @@ button.mode-card {
         justify-content: center;
         gap: 8px;
         width: min(calc(100vw - 16px), 760px);
-        min-height: 78px;
-        padding: 6px 8px 10px;
+        min-height: 64px;
+        padding: 6px 8px;
         border: 1px solid var(--border);
         border-radius: 12px;
         background: rgba(8, 6, 18, .72);
     }
 
-    body.battle-active .battle-dock .turn-line {
+    body.battle-active .battle-dock .auto-battle-btn {
         flex: 0 0 auto;
+        padding: 8px 10px;
+        font-size: 11px;
+    }
+
+    body.battle-active .battle-meta {
+        order: 3;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: min(calc(100vw - 16px), 760px);
+    }
+
+    body.battle-active .battle-meta .turn-line {
         margin: 0;
         font-size: 11px;
         white-space: nowrap;
     }
 
-    body.battle-active .battle-dock .battle-back-btn,
-    body.battle-active .battle-dock .fullscreen-btn,
-    body.battle-active .battle-dock .auto-battle-btn {
-        flex: 0 0 auto;
+    body.battle-active .battle-meta .battle-back-btn {
         padding: 8px 10px;
         font-size: 11px;
     }
@@ -3246,7 +3671,7 @@ button.mode-card {
     }
 
     body.battle-active .battle-log {
-        order: 3;
+        order: 4;
         position: static;
         width: 100vw;
         height: 112px;
@@ -3296,5 +3721,23 @@ button.mode-card {
 
     100% {
         filter: brightness(1);
+    }
+}
+
+@media (max-width: 920px),
+(orientation: landscape) and (max-height: 560px) {
+    html,
+    body,
+    body * {
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+    }
+
+    input,
+    textarea {
+        -webkit-user-select: text;
+        user-select: text;
+        -webkit-touch-callout: default;
     }
 }
