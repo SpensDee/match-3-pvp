@@ -7,7 +7,7 @@ const PORT = process.env.PORT || 8080;
 const rooms = new Map();
 
 const server = http.createServer((req, res) => {
-  let filePath = path.join(__dirname, req.url === '/' ? 'gem-battle.html' : req.url);
+  let filePath = path.join(__dirname, req.url === '/' ? 'index.html' : req.url);
   const ext = path.extname(filePath);
   const contentTypes = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css' };
   

@@ -1123,6 +1123,7 @@ class UIRenderer {
     el.querySelector('.stat-regen').textContent = char.regen;
 
     el.querySelector('.armor-val').textContent = char.armor;
+    this.game._syncBattleDock();
 
     const passRow = document.getElementById(`${side}-passives`);
     if(passRow){
@@ -1478,6 +1479,7 @@ class Game {
     this._selectedClass = null;
     this._selectedEnemyClass = null;
     this._testPhase = 'player';
+    this._leaveBattleView();
     document.getElementById('mode-select').style.display        = 'flex';
     document.getElementById('char-select').style.display        = 'none';
     document.getElementById('app').style.display                = 'none';
@@ -1856,6 +1858,7 @@ class Game {
 
     document.getElementById('char-select').style.display = 'none';
     document.getElementById('app').style.display         = '';
+    this._enterBattleView();
     const btn = document.getElementById('cs-start-btn');
     if(btn){ btn.disabled = false; btn.textContent = '🌐 Готов к бою!'; }
 
@@ -1957,6 +1960,7 @@ class Game {
 
     document.getElementById('char-select').style.display = 'none';
     document.getElementById('app').style.display = '';
+    this._enterBattleView();
 
     this.renderer.render();
     this.renderer.log(`⚔️ Бой начался! ${GC.CLASSES[cid].name} vs ${aiVar.name||GC.CLASSES[aiClassId].name}`, 'info');
@@ -2849,6 +2853,143 @@ class Game {
     this._clearAutoTurnTimer();
     document.getElementById('app').style.display = 'none';
     this._showModeSelect();
+  }
+
+  _isPhoneBattle(){
+    return window.matchMedia('(max-width: 920px), (max-height: 560px)').matches
+      && window.matchMedia('(pointer: coarse)').matches;
+  }
+
+  _mobileBattleLayout(){
+    return document.body.classList.contains('battle-active')
+      && window.matchMedia('(orientation: landscape) and (max-height: 560px)').matches;
+  }
+
+  _syncBattleDock(){
+    const dock = document.getElementById('battle-dock');
+    const slot = document.getElementById('battle-dock-skills');
+    const header = document.querySelector('.game-header');
+    const back = document.getElementById('battle-back-btn');
+    const turn = document.getElementById('turn-line');
+    const auto = document.getElementById('auto-battle-btn');
+    if(!dock || !slot || !header || !back || !turn || !auto) return;
+
+    const mobile = this._mobileBattleLayout();
+    const human = this._humanSide();
+    if(human) this._dockSide = human;
+    const dockSide = this._dockSide || 'player';
+
+    const order = dockSide === 'ai' ? ['ai', 'player'] : ['player', 'ai'];
+    slot.dataset.side = dockSide;
+    for(const side of order){
+      const home = document.querySelector(`#${side}-panel .skills-block`);
+      if(!home) continue;
+      const target = mobile ? slot : home;
+      for(const id of [`${side}-passives`, `${side}-skills`, `${side}-auras`]){
+        const node = document.getElementById(id);
+        if(node && node.parentElement !== target) target.appendChild(node);
+      }
+      home.classList.toggle('is-away', mobile);
+    }
+
+    if(mobile){
+      dock.hidden = false;
+      dock.insertBefore(back, slot);
+      dock.insertBefore(turn, slot);
+      dock.appendChild(auto);
+    }else{
+      dock.hidden = true;
+      header.appendChild(back);
+      header.appendChild(turn);
+      header.appendChild(auto);
+    }
+    document.body.classList.toggle('battle-dock-on', mobile);
+  }
+
+  _enterBattleView(){
+    document.body.classList.add('battle-active');
+    const hint = document.getElementById('rotate-hint');
+    if(hint) hint.hidden = false;
+    this._bindMobileTips();
+    this._bindBattleLayout();
+    this._syncBattleDock();
+    if(!this._isPhoneBattle()) return;
+    const lock = screen.orientation && screen.orientation.lock;
+    if(lock){
+      screen.orientation.lock('landscape').catch(()=>{});
+    }
+  }
+
+  _bindBattleLayout(){
+    if(this._layoutBound) return;
+    this._layoutBound = true;
+    const sync = () => this._syncBattleDock();
+    window.addEventListener('resize', sync);
+    window.addEventListener('orientationchange', sync);
+  }
+
+  _bindMobileTips(){
+    if(this._tipsBound) return;
+    this._tipsBound = true;
+    let timer = null;
+    let opened = false;
+    const closeTips = () => {
+      clearTimeout(timer);
+      timer = null;
+      document.querySelectorAll('.tip-open').forEach(el => {
+        el.classList.remove('tip-open');
+        const tip = el.querySelector('.battle-tip');
+        if(!tip) return;
+        tip.style.removeProperty('--tip-left');
+        tip.style.removeProperty('--tip-top');
+      });
+    };
+    document.addEventListener('pointerdown', (e) => {
+      if(!document.body.classList.contains('battle-active')) return;
+      if(!window.matchMedia('(pointer: coarse)').matches) return;
+      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap');
+      if(!host) return;
+      opened = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        host.classList.add('tip-open');
+        opened = true;
+        this._placeMobileTip(host);
+      }, 380);
+    });
+    document.addEventListener('pointerup', closeTips);
+    document.addEventListener('pointercancel', closeTips);
+    document.addEventListener('click', (e) => {
+      if(!opened) return;
+      opened = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+  }
+
+  _placeMobileTip(host){
+    const tip = host.querySelector('.battle-tip');
+    if(!tip) return;
+    const rect = host.getBoundingClientRect();
+    const tipW = Math.min(220, window.innerWidth - 16);
+    const tipH = tip.offsetHeight || 72;
+    let left = rect.left + rect.width / 2 - tipW / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - tipW - 8));
+    let top = rect.top - tipH - 8;
+    if(top < 8) top = Math.min(window.innerHeight - tipH - 8, rect.bottom + 8);
+    tip.style.setProperty('--tip-left', `${Math.round(left)}px`);
+    tip.style.setProperty('--tip-top', `${Math.round(top)}px`);
+  }
+
+  _leaveBattleView(){
+    document.body.classList.remove('battle-active');
+    this._dockSide = 'player';
+    this._syncBattleDock();
+    const hint = document.getElementById('rotate-hint');
+    if(hint) hint.hidden = true;
+    if(screen.orientation && screen.orientation.unlock){
+      try{ screen.orientation.unlock(); }catch(e){}
+    }
   }
 
   _showDeathState(side){
