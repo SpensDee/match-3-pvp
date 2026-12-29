@@ -1844,6 +1844,8 @@ class Game {
       maxHp: this.player.maxHp,
       mana: this.player.mana,
       maxMana: this.player.maxMana,
+      skillCooldowns: { ...(this.player.skillCooldowns || {}) },
+      passiveCooldowns: { ...(this.player.passiveCooldowns || {}) },
     } : null;
     this.startBattle();
   }
@@ -2189,6 +2191,10 @@ class Game {
       if(carry.maxMana != null) this.player.maxMana = carry.maxMana;
       this.player.hp = Math.max(1, Math.min(this.player.maxHp, carry.hp));
       this.player.mana = Math.max(0, Math.min(this.player.maxMana, carry.mana));
+      this.player.skillCooldowns = { ...(carry.skillCooldowns || {}) };
+      this.player.passiveCooldowns = { ...(carry.passiveCooldowns || {}) };
+      this.player.lastStandTurns = this.player.getPassiveCooldown('lastStand');
+      this.player._skillCdFresh = new Set();
     }
     this.ai         = new AIPlayer(aiClassId, { name:aiVar.name, portrait:aiVar.portrait });
     this.renderer   = new UIRenderer(this);
