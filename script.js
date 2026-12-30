@@ -1622,6 +1622,8 @@ class Game {
     this._hellPresenceKey  = null;
     this.autoBattle        = false;
     this._autoTurnTimer    = null;
+    this._battleEnded      = false;
+    this._resetSurvivalRun();
 
     this._showModeSelect();
   }
@@ -1630,6 +1632,7 @@ class Game {
     this._selectedClass = null;
     this._selectedEnemyClass = null;
     this._testPhase = 'player';
+    this._resetSurvivalRun();
     this._leaveBattleView();
     document.getElementById('mode-select').style.display        = 'flex';
     document.getElementById('char-select').style.display        = 'none';
@@ -1637,6 +1640,15 @@ class Game {
     document.getElementById('matchmaking-overlay').style.display= 'none';
     this._refreshTestSelectUI();
     this._renderAchievements();
+  }
+
+  _resetSurvivalRun(){
+    this._survivalQueue = null;
+    this._survivalIndex = 0;
+    this._survivalCleared = 0;
+    this._survivalCarry = null;
+    this._survivalRunOver = false;
+    this._survivalFightSettled = false;
   }
 
   _survivalBestKey(){ return 'gemBattleSurvivalBest'; }
@@ -1743,10 +1755,7 @@ class Game {
     this._selectedClass = null;
     this._selectedEnemyClass = null;
     this._testPhase = 'player';
-    this._survivalQueue = null;
-    this._survivalIndex = 0;
-    this._survivalCleared = 0;
-    this._survivalCarry = null;
+    this._resetSurvivalRun();
     if(this.mp){ this.mp.close(); this.mp = null; }
     document.getElementById('mode-select').style.display = 'none';
     document.getElementById('char-select').style.display = 'flex';
@@ -1889,10 +1898,12 @@ class Game {
     this._survivalIndex = 0;
     this._survivalCleared = 0;
     this._survivalCarry = null;
+    this._survivalRunOver = false;
+    this._survivalFightSettled = false;
   }
 
   continueSurvival(){
-    if(this.mode !== 'survival' || !this._survivalQueue) return;
+    if(this.mode !== 'survival' || !this._survivalQueue || this._survivalRunOver) return;
     this.renderer.hideGameOver();
     this._survivalCarry = this.player ? {
       hp: this.player.hp,
@@ -2237,7 +2248,7 @@ class Game {
     const cid = this._selectedClass;
     if(!cid) return;
     if(this.mode === 'survival'){
-      if(!this._survivalQueue) this._beginSurvivalRun();
+      if(!this._survivalQueue || this._survivalRunOver) this._beginSurvivalRun();
       this._selectedEnemyClass = this._survivalQueue[this._survivalIndex];
     }
     if(!this._selectedEnemyClass) return;
@@ -2271,6 +2282,8 @@ class Game {
     this.ai         = new AIPlayer(aiClassId, { name:aiVar.name, portrait:aiVar.portrait });
     this.renderer   = new UIRenderer(this);
     this.playerTurn = true; this.animating = false; this.turnCount = 0;
+    this._battleEnded = false;
+    this._survivalFightSettled = false;
     this._usedSkillsThisTurn = new Set();
     this._hellPresenceKey = null;
     this.autoBattle = false;
@@ -2547,7 +2560,7 @@ class Game {
 
       case 'TAKE_SOUL':
         this.renderer.log(`☠️ ${aName} забирает душу ${dName}!`, 'skill');
-        this.renderer.float('☠️ ДУША', dSide, 'damage');
+        this.renderer.float('☠️ ЗАБИРАЕТ ДУШУ', dSide, 'damage');
         break;
 
       case 'GUARD':
@@ -3132,6 +3145,8 @@ class Game {
   }
 
   _endGame(playerWon){
+    if(this._battleEnded) return;
+    this._battleEnded = true;
     this._clearAutoTurnTimer();
     this.animating = false; this.playerTurn = false;
     const loserSide = playerWon ? 'ai' : 'player';
@@ -3146,10 +3161,13 @@ class Game {
   }
 
   _finishSurvivalFight(playerWon){
+    if(this._survivalFightSettled || this._survivalRunOver) return;
+    this._survivalFightSettled = true;
     const total = this._survivalQueue?.length || 0;
     if(playerWon) this._survivalCleared += 1;
     const finished = !playerWon || this._survivalCleared >= total;
     if(finished){
+      this._survivalRunOver = true;
       this._recordSurvivalBest(this._survivalCleared, total, this._selectedClass);
       this._renderAchievements();
     } else {
@@ -3190,8 +3208,7 @@ class Game {
     if(this.mode === 'survival' && this._survivalQueue && this._survivalCleared > 0){
       this._recordSurvivalBest(this._survivalCleared, this._survivalQueue.length, this._selectedClass);
     }
-    this._survivalQueue = null;
-    this._survivalCarry = null;
+    this._resetSurvivalRun();
     if(this.mp){ this.mp.close(); this.mp = null; }
     this.renderer.hideGameOver();
     this._clearUndyingSequence();
