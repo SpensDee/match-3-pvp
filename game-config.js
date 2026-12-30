@@ -59,7 +59,7 @@ window.GAME_CONFIG = {
       desc: 'Священный свет усиливает лечение. Излишек исцеления обращается в урон по врагу.',
       stats:    { maxHp: 320, damage: 12, maxMana: 120 },
       passives: ['holyHeal', 'holyOverheal'],
-      actives:  ['holyLight', 'divineLight', 'karma'],
+      actives:  ['holyLight', 'divineLight', 'karma', 'angelForm'],
     },
 
     knight: {
@@ -311,14 +311,14 @@ window.GAME_CONFIG = {
 
     // ── Паладин ──
     holyLight: {
-      name: '✨ Святой свет', selectIcon: '🌟', manaCost: 60,
+      name: '✨ Святой свет', selectIcon: '🌟', manaCost: 50,
       desc: 'Восстанавливает 40% от максимального HP',
       action: 'HEAL_PERCENT',
       params: { percent: 0.40 },
       cooldown: 0,
     },
     divineLight: {
-      name: '☀️ Божественный свет', selectIcon: '☀️', manaCost: 90,
+      name: '☀️ Божественный свет', selectIcon: '☀️', manaCost: 40,
       desc: 'Ослепляет противника на 3 хода. Пока он ослеплён, у паладина 100% уклонение. Откат: 5 ходов',
       action: 'BLIND',
       params: { turns: 3 },
@@ -330,6 +330,13 @@ window.GAME_CONFIG = {
       action: 'KARMA',
       params: { turns: 3 },
       cooldown: 5,
+    },
+    angelForm: {
+      name: '👼 Ангельский облик', selectIcon: '👼', manaCost: 110,
+      desc: 'На 4 хода принимает облик ангела. Навыки паладина пропадают, а текущее и максимальное HP, урон, текущая и максимальная мана вырастают в 3 раза. Дебафы и доты не накладываются, в начале своего хода восстанавливает 15% HP, весь получаемый урон уменьшается на 30%. Откат: 10 ходов',
+      action: 'ANGEL_FORM',
+      params: { turns: 4, mult: 3, portrait: 'assets/classes/palladin-angel.png' },
+      cooldown: 10,
     },
 
     // ── Рыцарь ──

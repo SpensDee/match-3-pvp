@@ -135,6 +135,12 @@ class Character {
     this.manaShieldTurns    = 0;
     this.reflectTurns       = 0;
     this.karmaTurns         = 0;
+    this.angelActive        = false;
+    this.angelTurns         = 0;
+    this.angelMult          = 3;
+    this.angelSavedActives  = null;
+    this.angelSavedPortrait = null;
+    this._angelEnded        = false;
     this.lastStandTurns     = 0;  // Cooldown for Last Stand (starts at 0 = ready)
     this.lastStandUsedOnce  = false;  // Track if lastStand has been used at least once
     this.skillCooldowns     = {};
@@ -196,6 +202,7 @@ class Character {
       if(!opponent?.isAlive || opponent.maxHp <= 0) return false;
       if(opponent.hp > opponent.maxHp * (sk.params?.hpThreshold ?? 0.10)) return false;
     }
+    if(sk.action === 'POSSESS' && opponent?.angelActive) return false;
     return true;
   }
 
@@ -242,6 +249,65 @@ class Character {
     this.aura = null;
   }
 
+  enterAngelForm(turns, mult, portrait){
+    if(this.angelActive) return false;
+    const m = mult || 3;
+    this.angelSavedActives = [...this.actives];
+    this.angelSavedPortrait = this.portrait;
+    this.angelMult = m;
+    this.maxHp = Math.round(this.maxHp * m);
+    this.hp = Math.round(this.hp * m);
+    this.damage = Math.round(this.damage * m);
+    this.maxMana = Math.round(this.maxMana * m);
+    this.mana = Math.round(this.mana * m);
+    this.actives = [];
+    if(portrait) this.portrait = portrait;
+    this.angelTurns = turns;
+    this.angelActive = true;
+    this._angelEnded = false;
+    this.clearDebuffs();
+    return true;
+  }
+
+  clearDebuffs(){
+    this.stunTurns = 0;
+    this.blindTurns = 0;
+    this.curse = null;
+    this.plagueStacks = 0;
+    this.plagueTurns = 0;
+    this.igniteStacks = 0;
+    this.igniteDamage = 0;
+    this.igniteTimers = [];
+  }
+
+  blocksDebuffs(){
+    return !!this.angelActive;
+  }
+
+  reduceIncomingDamage(amount){
+    const dmg = Math.max(0, Math.round(amount));
+    if(!this.angelActive || dmg <= 0) return dmg;
+    return Math.round(dmg * 0.7);
+  }
+
+  leaveAngelForm(){
+    if(!this.angelActive) return;
+    const m = this.angelMult || 3;
+    this.maxHp = Math.max(1, Math.round(this.maxHp / m));
+    this.hp = Math.max(0, Math.min(this.maxHp, Math.round(this.hp / m)));
+    if(this.isAlive && this.hp < 1) this.hp = 1;
+    this.maxMana = Math.max(0, Math.round(this.maxMana / m));
+    this.mana = Math.max(0, Math.min(this.maxMana, Math.round(this.mana / m)));
+    this.damage = Math.max(0, Math.round(this.damage / m));
+    this.actives = [...(this.angelSavedActives || this.nativeActives || [])];
+    this.portrait = this.angelSavedPortrait || this.nativePortrait;
+    this.angelActive = false;
+    this.angelTurns = 0;
+    this.angelSavedActives = null;
+    this.angelSavedPortrait = null;
+    this._angelEnded = true;
+  }
+
   startSkillCooldown(skillId){
     const cd = GC.SKILLS[skillId]?.cooldown;
     if(!cd) return;
@@ -282,6 +348,8 @@ class Character {
     const dodgeChance = attacker?.blindTurns > 0 ? 1 : this.dodgeChance;
     if(Math.random() < dodgeChance)
       return { dodged:true, blocked:false, damage:0, counter:false, counterDamage:0, shielded:0, reflected:0, armorAbsorbed:0, hitHp:false };
+
+    rawDmg = this.reduceIncomingDamage(rawDmg);
 
     // 2. Death Shroud (Death Knight)
     if(this.passives.includes('deathShroud') && rawDmg > 0){
@@ -403,34 +471,44 @@ class Character {
   }
 
   applyPlague(stacks, turns){
+    if(this.blocksDebuffs()) return false;
     this.plagueStacks += stacks;
     this.plagueTurns = turns;
+    return true;
   }
 
   applyIgnite(turns, damage){
+    if(this.blocksDebuffs()) return false;
     if(!Array.isArray(this.igniteTimers)) this.igniteTimers = [];
     this.igniteTimers.push(turns);
     this.igniteStacks = this.igniteTimers.length;
     this.igniteDamage = damage;
+    return true;
   }
 
   applyCurse(turns, hpPercent){
+    if(this.blocksDebuffs()) return false;
     const refreshed = !!this.curse;
     this.curse = { turns, hpPercent, lastTick:0, lastShielded:0, lastReflected:0 };
     return refreshed;
   }
 
   applyStun(turns){
+    if(this.blocksDebuffs()) return false;
     this.stunTurns += turns;
+    return true;
   }
 
   applyBlind(turns){
+    if(this.blocksDebuffs()) return false;
     this.blindTurns = Math.max(this.blindTurns, turns);
+    return true;
   }
 
   applyDotDamage(amount, attacker = null){
     // DoTs never provoke Knight counter; only rune hits do.
-    const dmg = Math.max(0, Math.round(amount));
+    const dmg = this.reduceIncomingDamage(amount);
+    if(this.angelActive) return { damage:0, shielded:0, reflected:0 };
     if(this.reflectTurns > 0 && attacker && dmg > 0){
       attacker.hp = Math.max(0, attacker.hp - dmg);
       attacker._resolveLethal();
@@ -461,6 +539,7 @@ class Character {
       this._lastRegen = this.heal(this.regen);
     }
     this.tempArmor = Math.max(0, this.tempArmor - GC.EFFECTS.armorDecayPerTurn);
+    if(this.angelActive) this.clearDebuffs();
     if(this.curse && this.curse.turns > 0){
       const curseDmg = Math.round(this.maxHp * this.curse.hpPercent);
       const absorbed = this.applyDotDamage(curseDmg, opponent);
@@ -504,6 +583,10 @@ class Character {
     if(this.reflectTurns      > 0) this.reflectTurns--;
     if(this.karmaTurns        > 0) this.karmaTurns--;
     if(this.blindTurns        > 0) this.blindTurns--;
+    if(this.angelTurns        > 0){
+      this.angelTurns--;
+      if(this.angelTurns <= 0) this.leaveAngelForm();
+    }
     for(const skillId of Object.keys(this.skillCooldowns)){
       if(this._skillCdFresh.has(skillId)) continue;
       if(this.skillCooldowns[skillId] > 0) this.skillCooldowns[skillId]--;
@@ -551,11 +634,11 @@ class Character {
   chooseSkill(opponent){
     const myPct   = this.hp / this.maxHp;
     const ordered = myPct < 0.45
-      ? ['takeSoul','possess','mirrorForm','vampirism','lifeSwap','holyLight','karma','guardedStrike','auraDefense','manaShield',
+      ? ['takeSoul','possess','mirrorForm','vampirism','lifeSwap','holyLight','angelForm','karma','guardedStrike','auraDefense','manaShield',
          'divineLight','curse','damageReflect','soulDrain',
          'burnSwords','graveTouch','gemExplosion','armageddon']
       : ['takeSoul','possess','mirrorForm','burnSwords','graveTouch','armageddon','gemExplosion',
-         'curse','divineLight','damageReflect','soulDrain','vampirism',
+         'angelForm','curse','divineLight','damageReflect','soulDrain','vampirism',
          'auraAttack','guardedStrike','manaShield','karma','lifeSwap','holyLight'];
 
     for(const id of ordered){
@@ -705,14 +788,12 @@ class EffectResolver {
     let plagueApplied = false;
     if(atk.passives.includes('plagueMark') && (res.damage > 0 || reflectedHit)){
       const pm = GC.PASSIVES.plagueMark;
-      debuffTarget.applyPlague(count, pm.turns);
-      plagueApplied = true;
+      plagueApplied = debuffTarget.applyPlague(count, pm.turns);
     }
 
     let igniteApplied = false;
     if(atk.passives.includes('fireSword') && !res.dodged && Math.random() < GC.PASSIVES.fireSword.igniteChance){
-      debuffTarget.applyIgnite(GC.PASSIVES.fireSword.turns, atk.damage);
-      igniteApplied = true;
+      igniteApplied = debuffTarget.applyIgnite(GC.PASSIVES.fireSword.turns, atk.damage);
     }
 
     return { type, effect:'damage', value:res.damage, crit,
@@ -765,6 +846,7 @@ class SkillExecutor {
       }
 
       case 'POSSESS': {
+        if(target?.angelActive) return { action:'POSSESS', turns:0, blocked:true };
         caster.possessTurns = sk.params.turns;
         return { action:'POSSESS', turns: caster.possessTurns };
       }
@@ -823,14 +905,14 @@ class SkillExecutor {
 
       case 'STUN': {
         const dest = target.canReflectDebuff(caster) ? caster : target;
-        dest.applyStun(sk.params.turns);
-        return { action:'STUN', turns:sk.params.turns, reflected: dest === caster };
+        const applied = dest.applyStun(sk.params.turns);
+        return { action:'STUN', turns:sk.params.turns, reflected: dest === caster, blocked: !applied };
       }
 
       case 'BLIND': {
         const dest = target.canReflectDebuff(caster) ? caster : target;
-        dest.applyBlind(sk.params.turns);
-        return { action:'BLIND', turns:sk.params.turns, reflected: dest === caster };
+        const applied = dest.applyBlind(sk.params.turns);
+        return { action:'BLIND', turns:sk.params.turns, reflected: dest === caster, blocked: !applied };
       }
 
       case 'GUARD': {
@@ -854,7 +936,7 @@ class SkillExecutor {
         const { turns, hpPercent } = sk.params;
         const dest = target.canReflectDebuff(caster) ? caster : target;
         const refreshed = dest.applyCurse(turns, hpPercent);
-        return { action:'CURSE', turns, hpPercent, refreshed, reflected: dest === caster };
+        return { action:'CURSE', turns, hpPercent, refreshed, reflected: dest === caster, blocked: dest.blocksDebuffs() };
       }
 
       case 'DAMAGE_REFLECT': {
@@ -867,13 +949,24 @@ class SkillExecutor {
         return { action:'KARMA', turns: caster.karmaTurns };
       }
 
+      case 'ANGEL_FORM': {
+        caster.enterAngelForm(sk.params.turns, sk.params.mult, sk.params.portrait);
+        return {
+          action:'ANGEL_FORM',
+          turns: caster.angelTurns,
+          hp: caster.hp, maxHp: caster.maxHp,
+          mana: caster.mana, maxMana: caster.maxMana,
+          damage: caster.damage,
+        };
+      }
+
       case 'SOUL_DRAIN': {
         const drain = { hp: 0, mana: 0, armor: 0, dodge: 0, crit: 0, damage: 0, maxHp: 0, maxMana: 0 };
 
         // Drain 10% HP (minimum 1)
         const hpDrain = Math.max(1, Math.floor(target.hp * 0.1));
         if(hpDrain > 0 && target.hp > 0){
-          const actualHpDrain = Math.min(hpDrain, target.hp);
+          const actualHpDrain = Math.min(target.reduceIncomingDamage(hpDrain), target.hp);
           target.hp -= actualHpDrain;
           caster.hp = Math.min(caster.hp + actualHpDrain, caster.maxHp);
           drain.hp = actualHpDrain;
@@ -1256,10 +1349,13 @@ class UIRenderer {
     const cls = GC.CLASSES[char.classId] || {};
     el.querySelector('.char-portrait').innerHTML   = char.portrait ? `<img src="${char.portrait}" alt="${char.name}" draggable="false">` : '';
     el.querySelector('.char-name').textContent       = char.name;
-    el.querySelector('.char-class-label').textContent= char.mimicActive
-      ? `Облик: ${GC.CLASSES[char.mimicClassId]?.name || cls.name || ''}`
-      : (cls.name || '');
+    el.querySelector('.char-class-label').textContent= char.angelActive
+      ? 'Облик: Ангел'
+      : char.mimicActive
+        ? `Облик: ${GC.CLASSES[char.mimicClassId]?.name || cls.name || ''}`
+        : (cls.name || '');
     el.classList.toggle('is-mimic', !!char.mimicActive);
+    el.classList.toggle('is-angel', !!char.angelActive);
 
     const displayHp = char._undyingPhase === 'dying' ? 0 : char.hp;
     el.querySelector('.hp-text').textContent    = `${displayHp}/${char.maxHp}`;
@@ -1279,20 +1375,29 @@ class UIRenderer {
     const foe = side === 'player' ? this.game.ai : this.game.player;
     const dodgePct = foe?.blindTurns > 0 ? 100 : Math.round(char.dodgeChance*100);
     el.querySelector('.stat-dodge').textContent = `${dodgePct}%`;
-    el.querySelector('.stat-regen').textContent = char.regen;
+    el.querySelector('.stat-regen').textContent = char.angelActive
+      ? `${Math.round(char.maxHp * 0.15)}`
+      : char.regen;
 
     el.querySelector('.armor-val').textContent = char.armor;
     this.game._syncBattleDock();
 
     const passRow = document.getElementById(`${side}-passives`);
     if(passRow){
+      const angelPassives = char.angelActive ? [
+        { icon:'✨', name:'Чистота', desc:'Дебафы и доты не накладываются.' },
+        { icon:'💚', name:'Свет регенерации', desc:'В начале своего хода восстанавливает 15% HP.' },
+        { icon:'🛡️', name:'Божественная защита', desc:'Весь получаемый урон уменьшается на 30%.' },
+      ] : [];
       passRow.innerHTML = char.passives.map(pid=>{
         const p = GC.PASSIVES[pid];
         if(!p) return '';
         const left = char.getPassiveCooldown(pid);
         const leftHtml = left > 0 ? `<span class="passive-cd">${left}</span>` : '';
         return `<div class="passive-chip">${p.icon}${leftHtml}${battleTipHtml(p.name, p.desc, p.cooldown ?? 0)}</div>`;
-      }).join('');
+      }).join('') + angelPassives.map(p =>
+        `<div class="passive-chip">${p.icon}${battleTipHtml(p.name, p.desc, 0)}</div>`
+      ).join('');
     }
 
     const stunEl = document.getElementById(`${side}-stun`);
@@ -1359,6 +1464,13 @@ class UIRenderer {
       const hasKarma = char.karmaTurns > 0;
       karmaEl.style.display = hasKarma ? 'flex' : 'none';
       if(hasKarma) karmaEl.innerHTML = statusBadgeHtml('☯️', 'Карма', char.karmaTurns, 0, 'Атакующий навык с затратой маны наносит противнику урон, равный этой стоимости.');
+    }
+
+    const angelEl = document.getElementById(`${side}-angel`);
+    if(angelEl){
+      const hasAngel = char.angelActive && char.angelTurns > 0;
+      angelEl.style.display = hasAngel ? 'flex' : 'none';
+      if(hasAngel) angelEl.innerHTML = statusBadgeHtml('👼', 'Ангел', char.angelTurns, 0, 'Навыки паладина недоступны. HP, урон и мана увеличены в 3 раза. Дебафы не действуют, в начале хода +15% HP, входящий урон −30%.');
     }
 
     if(side === 'player') this._renderPlayerSkills(char);
@@ -1956,6 +2068,7 @@ class Game {
   continueSurvival(){
     if(this.mode !== 'survival' || !this._survivalQueue || this._survivalRunOver) return;
     this.renderer.hideGameOver();
+    if(this.player?.angelActive) this.player.leaveAngelForm();
     this._survivalCarry = this.player ? {
       hp: this.player.hp,
       maxHp: this.player.maxHp,
@@ -2237,6 +2350,9 @@ class Game {
       stunTurns:c.stunTurns, blindTurns:c.blindTurns, counterBlockTurns:c.counterBlockTurns,
       aura:c.aura, auraToggledThisTurn:!!c.auraToggledThisTurn,
       manaShieldTurns:c.manaShieldTurns, reflectTurns:c.reflectTurns, karmaTurns:c.karmaTurns,
+      angelActive:!!c.angelActive, angelTurns:c.angelTurns || 0, angelMult:c.angelMult || 3,
+      angelSavedActives:c.angelSavedActives ? [...c.angelSavedActives] : null,
+      angelSavedPortrait:c.angelSavedPortrait || null,
       curse:c.curse ? {...c.curse} : null,
       plagueStacks:c.plagueStacks, plagueTurns:c.plagueTurns,
       plagueLastTick:c.plagueLastTick, plagueLastShielded:c.plagueLastShielded, plagueLastReflected:c.plagueLastReflected,
@@ -2266,6 +2382,10 @@ class Game {
       stunTurns:s.stunTurns, blindTurns:s.blindTurns ?? 0, counterBlockTurns:s.counterBlockTurns,
       aura:s.aura ?? null, auraToggledThisTurn: !!s.auraToggledThisTurn,
       manaShieldTurns:s.manaShieldTurns, reflectTurns:s.reflectTurns, karmaTurns:s.karmaTurns ?? 0,
+      angelActive:!!s.angelActive, angelTurns:s.angelTurns ?? 0, angelMult:s.angelMult ?? 3,
+      angelSavedActives:s.angelSavedActives ? [...s.angelSavedActives] : null,
+      angelSavedPortrait:s.angelSavedPortrait || null,
+      _angelEnded:false,
       curse:s.curse,
       plagueStacks:s.plagueStacks ?? 0, plagueTurns:s.plagueTurns ?? 0,
       plagueLastTick:s.plagueLastTick ?? 0, plagueLastShielded:s.plagueLastShielded ?? 0, plagueLastReflected:s.plagueLastReflected ?? 0,
@@ -2462,6 +2582,7 @@ class Game {
 
   _finishPossessedEnemyTurn(){
     this.ai.onTurnEnd(this.player);
+    this._noteAngelEnd(this.ai);
     if(this.ai._lastRegen > 0) this.renderer.flashPortrait('ai', 'heal');
     this._logCurseTick(this.player, 'player');
     this._logCurseTick(this.ai,     'ai');
@@ -2477,6 +2598,7 @@ class Game {
 
   _afterPlayerTurn(){
     this.player.onTurnEnd(this.ai);
+    this._noteAngelEnd(this.player);
     if(this.player._lastRegen > 0) this.renderer.flashPortrait('player', 'heal');
     if(this.ai.possessTurns > 0) this._tickPossession(this.ai);
     this.turnCount++;
@@ -2603,13 +2725,21 @@ class Game {
         break;
 
       case 'STUN':
-        this.renderer.log(`⚡ ${result.reflected ? aName : dName} оглушён на ${result.turns} хода!${result.reflected ? ' · отражено' : ''}`, 'stun');
-        this.renderer.float('💤 ОГЛУШЕНИЕ', result.reflected ? aSide : dSide, 'skill');
+        if(result.blocked){
+          this.renderer.log(`✨ ${result.reflected ? aName : dName} невосприимчив к оглушению`, 'skill');
+        } else {
+          this.renderer.log(`⚡ ${result.reflected ? aName : dName} оглушён на ${result.turns} хода!${result.reflected ? ' · отражено' : ''}`, 'stun');
+          this.renderer.float('💤 ОГЛУШЕНИЕ', result.reflected ? aSide : dSide, 'skill');
+        }
         break;
 
       case 'BLIND':
-        this.renderer.log(`☀️ ${result.reflected ? aName : dName} ослеплён на ${result.turns} хода!${result.reflected ? ' · отражено' : ''}`, 'skill');
-        this.renderer.float('☀️ ОСЛЕПЛЕНИЕ', result.reflected ? aSide : dSide, 'skill');
+        if(result.blocked){
+          this.renderer.log(`✨ ${result.reflected ? aName : dName} невосприимчив к ослеплению`, 'skill');
+        } else {
+          this.renderer.log(`☀️ ${result.reflected ? aName : dName} ослеплён на ${result.turns} хода!${result.reflected ? ' · отражено' : ''}`, 'skill');
+          this.renderer.float('☀️ ОСЛЕПЛЕНИЕ', result.reflected ? aSide : dSide, 'skill');
+        }
         break;
 
       case 'MIRROR_FORM':
@@ -2623,8 +2753,12 @@ class Game {
         break;
 
       case 'POSSESS':
-        this.renderer.log(`😈 ${aName} овладевает противником на ${turnsLabel(result.turns)}`, 'skill');
-        this.renderer.float(`😈 ОДЕРЖИМОСТЬ`, aSide, 'skill');
+        if(result.blocked){
+          this.renderer.log(`✨ ${dName} невосприимчив к одержимости`, 'skill');
+        } else {
+          this.renderer.log(`😈 ${aName} овладевает противником на ${turnsLabel(result.turns)}`, 'skill');
+          this.renderer.float(`😈 ОДЕРЖИМОСТЬ`, aSide, 'skill');
+        }
         break;
 
       case 'TAKE_SOUL':
@@ -2658,6 +2792,10 @@ class Game {
       case 'CURSE': {
         const cursedName = result.reflected ? aName : dName;
         const cursedSide = result.reflected ? aSide : dSide;
+        if(result.blocked){
+          this.renderer.log(`✨ ${cursedName} невосприимчив к проклятью`, 'skill');
+          break;
+        }
         if(result.refreshed){
           this.renderer.log(`🩻 Проклятье обновлено: ${cursedName}, ${result.turns} хода (−${Math.round(result.hpPercent*100)}% HP/ход)${result.reflected ? ' · отражено' : ''}`, 'skill');
         } else {
@@ -2675,6 +2813,11 @@ class Game {
       case 'KARMA':
         this.renderer.log(`☯️ Карма активна на ${result.turns} хода`, 'skill');
         this.renderer.float(`☯️ КАРМА`, aSide, 'skill');
+        break;
+
+      case 'ANGEL_FORM':
+        this.renderer.log(`👼 ${aName} принимает ангельский облик на ${result.turns} хода. HP ${result.hp}/${result.maxHp}, мана ${result.mana}/${result.maxMana}, урон ${result.damage}`, 'skill');
+        this.renderer.float('👼 АНГЕЛ', aSide, 'skill');
         break;
 
       case 'SOUL_DRAIN': {
@@ -2844,6 +2987,7 @@ class Game {
     this.renderer.renderBoard();
     this._runCascade('ai', this.ai, this.player, 0, ()=>{
       this.ai.onTurnEnd(this.player);
+      this._noteAngelEnd(this.ai);
       if(this.ai._lastRegen > 0) this.renderer.flashPortrait('ai', 'heal');
       this._logCurseTick(this.player, 'player');
       this._logCurseTick(this.ai,     'ai');
@@ -3008,6 +3152,7 @@ class Game {
         this.renderer.log(`💤 Вы оглушены! Пропускаете ход (осталось ${this.player.stunTurns})`, 'stun');
         this.renderer.renderPanel('player', this.player);
         this.player.onTurnEnd(this.ai);
+        this._noteAngelEnd(this.player);
         if(this.player._lastRegen > 0) this.renderer.flashPortrait('player', 'heal');
         if(this.ai.possessTurns > 0) this._tickPossession(this.ai);
         this.turnCount++;
@@ -3095,6 +3240,15 @@ class Game {
   _beginSideTurn(side, continueFn){
     const victim = side === 'player' ? this.player : this.ai;
     const demon  = side === 'player' ? this.ai     : this.player;
+    if(victim?.angelActive && victim.isAlive){
+      const healed = victim.heal(Math.round(victim.maxHp * 0.15));
+      if(healed > 0){
+        this.renderer.log(`💚 ${victim.name} восстанавливает ${healed} HP светом ангела`, 'heal');
+        this.renderer.float(`💚 +${healed}`, side, 'heal');
+        this.renderer.flashPortrait(side, 'heal');
+        this.renderer.render();
+      }
+    }
     const key = `${this.turnCount}:${side}`;
     if(this._hellPresenceKey !== key && demon?.passives?.includes('hellPresence') && victim?.isAlive && demon.isAlive){
       this._hellPresenceKey = key;
@@ -3223,9 +3377,17 @@ class Game {
     }
   }
 
+  _noteAngelEnd(char){
+    if(!char?._angelEnded) return;
+    char._angelEnded = false;
+    this.renderer.log(`👼 ${char.name} возвращает прежний облик`, 'skill');
+  }
+
   _endGame(playerWon){
     if(this._battleEnded) return;
     this._battleEnded = true;
+    if(this.player?.angelActive) this.player.leaveAngelForm();
+    if(this.ai?.angelActive) this.ai.leaveAngelForm();
     this._clearAutoTurnTimer();
     this.animating = false; this.playerTurn = false;
     const loserSide = playerWon ? 'ai' : 'player';
@@ -3477,7 +3639,7 @@ class Game {
     document.addEventListener('pointerdown', (e) => {
       if(!document.body.classList.contains('battle-active')) return;
       if(!window.matchMedia('(pointer: coarse)').matches && !this._mobileBattleLayout()) return;
-      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge, .karma-badge, .blind-badge');
+      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge, .karma-badge, .blind-badge, .angel-badge');
       if(!host){
         if(openHost) closeTips();
         return;
@@ -3500,7 +3662,7 @@ class Game {
     document.addEventListener('click', (e) => {
       if(!document.body.classList.contains('battle-active')) return;
       if(!window.matchMedia('(pointer: coarse)').matches && !this._mobileBattleLayout()) return;
-      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge, .karma-badge, .blind-badge');
+      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge, .karma-badge, .blind-badge, .angel-badge');
       if(!host) return;
       if(castOnTap && openHost === host){
         castOnTap = false;
