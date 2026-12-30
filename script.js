@@ -128,6 +128,7 @@ class Character {
 
     // Per-turn state counters
     this.stunTurns          = 0;
+    this.blindTurns         = 0;
     this.counterBlockTurns  = 0;
     this.aura               = null;
     this.auraToggledThisTurn = false;
@@ -277,8 +278,9 @@ class Character {
       return { dodged:false, blocked:false, damage:0, counter:false, counterDamage:0, shielded:0, reflected: rawDmg, armorAbsorbed:0, hitHp:false };
     }
 
-    // 1. Dodge
-    if(Math.random() < this.dodgeChance)
+    // 1. Dodge. A blinded attacker always misses.
+    const dodgeChance = attacker?.blindTurns > 0 ? 1 : this.dodgeChance;
+    if(Math.random() < dodgeChance)
       return { dodged:true, blocked:false, damage:0, counter:false, counterDamage:0, shielded:0, reflected:0, armorAbsorbed:0, hitHp:false };
 
     // 2. Death Shroud (Death Knight)
@@ -422,6 +424,10 @@ class Character {
     this.stunTurns += turns;
   }
 
+  applyBlind(turns){
+    this.blindTurns = Math.max(this.blindTurns, turns);
+  }
+
   applyDotDamage(amount, attacker = null){
     // DoTs never provoke Knight counter; only rune hits do.
     const dmg = Math.max(0, Math.round(amount));
@@ -497,6 +503,7 @@ class Character {
     if(this.manaShieldTurns   > 0) this.manaShieldTurns--;
     if(this.reflectTurns      > 0) this.reflectTurns--;
     if(this.karmaTurns        > 0) this.karmaTurns--;
+    if(this.blindTurns        > 0) this.blindTurns--;
     for(const skillId of Object.keys(this.skillCooldowns)){
       if(this._skillCdFresh.has(skillId)) continue;
       if(this.skillCooldowns[skillId] > 0) this.skillCooldowns[skillId]--;
@@ -545,10 +552,10 @@ class Character {
     const myPct   = this.hp / this.maxHp;
     const ordered = myPct < 0.45
       ? ['takeSoul','possess','mirrorForm','vampirism','lifeSwap','holyLight','karma','guardedStrike','auraDefense','manaShield',
-         'divineStun','curse','damageReflect','soulDrain',
+         'divineLight','curse','damageReflect','soulDrain',
          'burnSwords','graveTouch','gemExplosion','armageddon']
       : ['takeSoul','possess','mirrorForm','burnSwords','graveTouch','armageddon','gemExplosion',
-         'curse','divineStun','damageReflect','soulDrain','vampirism',
+         'curse','divineLight','damageReflect','soulDrain','vampirism',
          'auraAttack','guardedStrike','manaShield','karma','lifeSwap','holyLight'];
 
     for(const id of ordered){
@@ -818,6 +825,12 @@ class SkillExecutor {
         const dest = target.canReflectDebuff(caster) ? caster : target;
         dest.applyStun(sk.params.turns);
         return { action:'STUN', turns:sk.params.turns, reflected: dest === caster };
+      }
+
+      case 'BLIND': {
+        const dest = target.canReflectDebuff(caster) ? caster : target;
+        dest.applyBlind(sk.params.turns);
+        return { action:'BLIND', turns:sk.params.turns, reflected: dest === caster };
       }
 
       case 'GUARD': {
@@ -1263,7 +1276,9 @@ class UIRenderer {
       ? `База ${char.damage} + ярость ${rageBonus}`
       : `Урон ${char.damage}`;
     el.querySelector('.stat-crit').textContent  = `${Math.round(char.critChance*100)}%`;
-    el.querySelector('.stat-dodge').textContent = `${Math.round(char.dodgeChance*100)}%`;
+    const foe = side === 'player' ? this.game.ai : this.game.player;
+    const dodgePct = foe?.blindTurns > 0 ? 100 : Math.round(char.dodgeChance*100);
+    el.querySelector('.stat-dodge').textContent = `${dodgePct}%`;
     el.querySelector('.stat-regen').textContent = char.regen;
 
     el.querySelector('.armor-val').textContent = char.armor;
@@ -1282,6 +1297,13 @@ class UIRenderer {
 
     const stunEl = document.getElementById(`${side}-stun`);
     if(stunEl){ stunEl.style.display = char.stunTurns > 0 ? 'flex' : 'none'; stunEl.innerHTML = statusBadgeHtml('💤', 'Оглушён', char.stunTurns, 0, 'Персонаж пропускает ход.'); }
+
+    const blindEl = document.getElementById(`${side}-blind`);
+    if(blindEl){
+      const hasBlind = char.blindTurns > 0;
+      blindEl.style.display = hasBlind ? 'flex' : 'none';
+      if(hasBlind) blindEl.innerHTML = statusBadgeHtml('☀️', 'Ослеплён', char.blindTurns, 0, 'Атаки этого персонажа не попадают: противник уклоняется всегда.');
+    }
 
     const guardEl = document.getElementById(`${side}-guard`);
     if(guardEl){ guardEl.style.display = char.counterBlockTurns > 0 ? 'flex' : 'none'; guardEl.innerHTML = statusBadgeHtml('🛡️', 'Оборона', char.counterBlockTurns, 0, 'Блок и контратака срабатывают всегда.'); }
@@ -2212,7 +2234,7 @@ class Game {
       dodgeChance:c.dodgeChance, blockChance:c.blockChance, blockPower:c.blockPower,
       regen:c.regen, baseArmor:c.baseArmor, tempArmor:c.tempArmor,
       passives:[...c.passives], actives:[...c.actives],
-      stunTurns:c.stunTurns, counterBlockTurns:c.counterBlockTurns,
+      stunTurns:c.stunTurns, blindTurns:c.blindTurns, counterBlockTurns:c.counterBlockTurns,
       aura:c.aura, auraToggledThisTurn:!!c.auraToggledThisTurn,
       manaShieldTurns:c.manaShieldTurns, reflectTurns:c.reflectTurns, karmaTurns:c.karmaTurns,
       curse:c.curse ? {...c.curse} : null,
@@ -2241,7 +2263,7 @@ class Game {
       dodgeChance:s.dodgeChance, blockChance:s.blockChance, blockPower:s.blockPower,
       regen:s.regen, baseArmor:s.baseArmor, tempArmor:s.tempArmor,
       passives:s.passives, actives:s.actives,
-      stunTurns:s.stunTurns, counterBlockTurns:s.counterBlockTurns,
+      stunTurns:s.stunTurns, blindTurns:s.blindTurns ?? 0, counterBlockTurns:s.counterBlockTurns,
       aura:s.aura ?? null, auraToggledThisTurn: !!s.auraToggledThisTurn,
       manaShieldTurns:s.manaShieldTurns, reflectTurns:s.reflectTurns, karmaTurns:s.karmaTurns ?? 0,
       curse:s.curse,
@@ -2583,6 +2605,11 @@ class Game {
       case 'STUN':
         this.renderer.log(`⚡ ${result.reflected ? aName : dName} оглушён на ${result.turns} хода!${result.reflected ? ' · отражено' : ''}`, 'stun');
         this.renderer.float('💤 ОГЛУШЕНИЕ', result.reflected ? aSide : dSide, 'skill');
+        break;
+
+      case 'BLIND':
+        this.renderer.log(`☀️ ${result.reflected ? aName : dName} ослеплён на ${result.turns} хода!${result.reflected ? ' · отражено' : ''}`, 'skill');
+        this.renderer.float('☀️ ОСЛЕПЛЕНИЕ', result.reflected ? aSide : dSide, 'skill');
         break;
 
       case 'MIRROR_FORM':
@@ -3450,7 +3477,7 @@ class Game {
     document.addEventListener('pointerdown', (e) => {
       if(!document.body.classList.contains('battle-active')) return;
       if(!window.matchMedia('(pointer: coarse)').matches && !this._mobileBattleLayout()) return;
-      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge, .karma-badge');
+      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge, .karma-badge, .blind-badge');
       if(!host){
         if(openHost) closeTips();
         return;
@@ -3473,7 +3500,7 @@ class Game {
     document.addEventListener('click', (e) => {
       if(!document.body.classList.contains('battle-active')) return;
       if(!window.matchMedia('(pointer: coarse)').matches && !this._mobileBattleLayout()) return;
-      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge, .karma-badge');
+      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge, .karma-badge, .blind-badge');
       if(!host) return;
       if(castOnTap && openHost === host){
         castOnTap = false;

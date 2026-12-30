@@ -59,7 +59,7 @@ window.GAME_CONFIG = {
       desc: 'Священный свет усиливает лечение. Излишек исцеления обращается в урон по врагу.',
       stats:    { maxHp: 320, damage: 12, maxMana: 120 },
       passives: ['holyHeal', 'holyOverheal'],
-      actives:  ['holyLight', 'divineStun', 'karma'],
+      actives:  ['holyLight', 'divineLight', 'karma'],
     },
 
     knight: {
@@ -317,10 +317,10 @@ window.GAME_CONFIG = {
       params: { percent: 0.40 },
       cooldown: 0,
     },
-    divineStun: {
-      name: '⚡ Божий суд', manaCost: 90,
-      desc: 'Оглушает противника — он пропускает 3 хода. Откат: 5 ходов',
-      action: 'STUN',
+    divineLight: {
+      name: '☀️ Божественный свет', selectIcon: '☀️', manaCost: 90,
+      desc: 'Ослепляет противника на 3 хода. Пока он ослеплён, у паладина 100% уклонение. Откат: 5 ходов',
+      action: 'BLIND',
       params: { turns: 3 },
       cooldown: 5,
     },
