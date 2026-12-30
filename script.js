@@ -133,6 +133,7 @@ class Character {
     this.auraToggledThisTurn = false;
     this.manaShieldTurns    = 0;
     this.reflectTurns       = 0;
+    this.karmaTurns         = 0;
     this.lastStandTurns     = 0;  // Cooldown for Last Stand (starts at 0 = ready)
     this.lastStandUsedOnce  = false;  // Track if lastStand has been used at least once
     this.skillCooldowns     = {};
@@ -495,6 +496,7 @@ class Character {
     if(this.counterBlockTurns > 0) this.counterBlockTurns--;
     if(this.manaShieldTurns   > 0) this.manaShieldTurns--;
     if(this.reflectTurns      > 0) this.reflectTurns--;
+    if(this.karmaTurns        > 0) this.karmaTurns--;
     for(const skillId of Object.keys(this.skillCooldowns)){
       if(this._skillCdFresh.has(skillId)) continue;
       if(this.skillCooldowns[skillId] > 0) this.skillCooldowns[skillId]--;
@@ -542,12 +544,12 @@ class Character {
   chooseSkill(opponent){
     const myPct   = this.hp / this.maxHp;
     const ordered = myPct < 0.45
-      ? ['takeSoul','possess','mirrorForm','vampirism','lifeSwap','holyLight','guardedStrike','auraDefense','manaShield',
+      ? ['takeSoul','possess','mirrorForm','vampirism','lifeSwap','holyLight','karma','guardedStrike','auraDefense','manaShield',
          'divineStun','curse','damageReflect','soulDrain',
          'burnSwords','graveTouch','gemExplosion','armageddon']
       : ['takeSoul','possess','mirrorForm','burnSwords','graveTouch','armageddon','gemExplosion',
          'curse','divineStun','damageReflect','soulDrain','vampirism',
-         'auraAttack','guardedStrike','manaShield','lifeSwap','holyLight'];
+         'auraAttack','guardedStrike','manaShield','karma','lifeSwap','holyLight'];
 
     for(const id of ordered){
       if(!this.actives.includes(id)) continue;
@@ -733,6 +735,21 @@ class SkillExecutor {
       caster.startSkillCooldown(skillId);
     }
 
+    const result = this._cast(sk, caster, target, board);
+    if(!result) return null;
+    result.karma = this._karmaRetaliation(sk, caster, target);
+    return result;
+  }
+
+  _karmaRetaliation(sk, caster, target){
+    if(!target || !(target.karmaTurns > 0) || !caster || caster === target) return null;
+    if(!sk?.offensive || sk.aura || !(sk.manaCost > 0)) return null;
+    const res = caster.receiveDamage(sk.manaCost, target);
+    target.totalDmgDealt += res.damage || 0;
+    return { damage: res.damage || 0, manaCost: sk.manaCost, dodged: !!res.dodged, blocked: !!res.blocked, reflected: res.reflected || 0, shielded: res.shielded || 0 };
+  }
+
+  _cast(sk, caster, target, board){
     switch(sk.action){
 
       case 'MIRROR_FORM': {
@@ -830,6 +847,11 @@ class SkillExecutor {
       case 'DAMAGE_REFLECT': {
         caster.reflectTurns += sk.params.turns;
         return { action:'DAMAGE_REFLECT', turns:sk.params.turns };
+      }
+
+      case 'KARMA': {
+        caster.karmaTurns = sk.params.turns;
+        return { action:'KARMA', turns: caster.karmaTurns };
       }
 
       case 'SOUL_DRAIN': {
@@ -1308,6 +1330,13 @@ class UIRenderer {
       const hasPossess = char.possessTurns > 0;
       possessEl.style.display = hasPossess ? 'flex' : 'none';
       if(hasPossess) possessEl.innerHTML = statusBadgeHtml('😈', 'Одержимость', char.possessTurns, 0, 'Игрок за демона ходит и за этого персонажа.');
+    }
+
+    const karmaEl = document.getElementById(`${side}-karma`);
+    if(karmaEl){
+      const hasKarma = char.karmaTurns > 0;
+      karmaEl.style.display = hasKarma ? 'flex' : 'none';
+      if(hasKarma) karmaEl.innerHTML = statusBadgeHtml('☯️', 'Карма', char.karmaTurns, 0, 'Атакующий навык с затратой маны наносит противнику урон, равный этой стоимости.');
     }
 
     if(side === 'player') this._renderPlayerSkills(char);
@@ -2185,7 +2214,7 @@ class Game {
       passives:[...c.passives], actives:[...c.actives],
       stunTurns:c.stunTurns, counterBlockTurns:c.counterBlockTurns,
       aura:c.aura, auraToggledThisTurn:!!c.auraToggledThisTurn,
-      manaShieldTurns:c.manaShieldTurns, reflectTurns:c.reflectTurns,
+      manaShieldTurns:c.manaShieldTurns, reflectTurns:c.reflectTurns, karmaTurns:c.karmaTurns,
       curse:c.curse ? {...c.curse} : null,
       plagueStacks:c.plagueStacks, plagueTurns:c.plagueTurns,
       plagueLastTick:c.plagueLastTick, plagueLastShielded:c.plagueLastShielded, plagueLastReflected:c.plagueLastReflected,
@@ -2214,7 +2243,7 @@ class Game {
       passives:s.passives, actives:s.actives,
       stunTurns:s.stunTurns, counterBlockTurns:s.counterBlockTurns,
       aura:s.aura ?? null, auraToggledThisTurn: !!s.auraToggledThisTurn,
-      manaShieldTurns:s.manaShieldTurns, reflectTurns:s.reflectTurns,
+      manaShieldTurns:s.manaShieldTurns, reflectTurns:s.reflectTurns, karmaTurns:s.karmaTurns ?? 0,
       curse:s.curse,
       plagueStacks:s.plagueStacks ?? 0, plagueTurns:s.plagueTurns ?? 0,
       plagueLastTick:s.plagueLastTick ?? 0, plagueLastShielded:s.plagueLastShielded ?? 0, plagueLastReflected:s.plagueLastReflected ?? 0,
@@ -2502,6 +2531,19 @@ class Game {
 
     this.renderer.log(`✨ ${aName} применяет: ${sk.name}!`, 'skill');
     SFX.play('skill');
+    if(result.karma){
+      const karma = result.karma;
+      if(karma.dodged){
+        this.renderer.log(`☯️ Карма: ${aName} уклонился`, 'dodge');
+        this.renderer.float('УКЛОН!', aSide, 'dodge');
+      } else if(karma.reflected){
+        this.renderer.log(`☯️ Карма отражена: ${dName} получает ${karma.reflected} урона`, 'skill');
+        this.renderer.float(`☯️ −${karma.reflected}`, dSide, 'damage');
+      } else {
+        this.renderer.log(`☯️ Карма: ${aName} получает ${karma.damage} урона за потраченную ману`, 'skill');
+        this.renderer.float(`☯️ −${karma.damage}`, aSide, 'damage');
+      }
+    }
 
     switch(result.action){
       case 'BURN_TYPE':
@@ -2603,6 +2645,11 @@ class Game {
         this.renderer.float(`🪞 ОТРАЖЕНИЕ`, aSide, 'armor');
         break;
 
+      case 'KARMA':
+        this.renderer.log(`☯️ Карма активна на ${result.turns} хода`, 'skill');
+        this.renderer.float(`☯️ КАРМА`, aSide, 'skill');
+        break;
+
       case 'SOUL_DRAIN': {
         const d = result.drain;
         const parts = [];
@@ -2642,6 +2689,11 @@ class Game {
       const defChar = dSide==='player' ? this.player : this.ai;
       if(defChar._lastStandUsed) this._announceLastStand(dSide, dName);
       this._ensureUndying(dSide);
+    }
+    if(result.karma){
+      const atkChar = aSide==='player' ? this.player : this.ai;
+      if(atkChar._lastStandUsed) this._announceLastStand(aSide, aName);
+      this._ensureUndying(aSide);
     }
     setTimeout(()=>this._afterUndying(done), 700);
   }
@@ -3398,7 +3450,7 @@ class Game {
     document.addEventListener('pointerdown', (e) => {
       if(!document.body.classList.contains('battle-active')) return;
       if(!window.matchMedia('(pointer: coarse)').matches && !this._mobileBattleLayout()) return;
-      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge');
+      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge, .karma-badge');
       if(!host){
         if(openHost) closeTips();
         return;
@@ -3421,7 +3473,7 @@ class Game {
     document.addEventListener('click', (e) => {
       if(!document.body.classList.contains('battle-active')) return;
       if(!window.matchMedia('(pointer: coarse)').matches && !this._mobileBattleLayout()) return;
-      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge');
+      const host = e.target.closest('.passive-chip, .skill-btn-wrap, .aura-side-wrap, .stun-badge, .guard-badge, .mana-shield-badge, .reflect-badge, .curse-badge, .plague-badge, .ignite-badge, .possess-badge, .karma-badge');
       if(!host) return;
       if(castOnTap && openHost === host){
         castOnTap = false;

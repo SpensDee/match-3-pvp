@@ -742,7 +742,8 @@ body::before {
 .curse-badge,
 .plague-badge,
 .ignite-badge,
-.possess-badge {
+.possess-badge,
+.karma-badge {
     border-radius: 8px;
     padding: 3px 8px;
     font-size: 11px;
@@ -853,6 +854,13 @@ body::before {
     border: 1px solid rgba(220, 70, 140, .5);
     color: #ff8ec4;
     animation: cursePulse 0.85s ease-in-out infinite alternate;
+}
+
+.karma-badge {
+    background: rgba(208, 160, 32, .18);
+    border: 1px solid rgba(232, 196, 84, .5);
+    color: #f0d27a;
+    animation: stunPulse 1.2s ease-in-out infinite alternate;
 }
 
 @keyframes cursePulse {
@@ -1327,7 +1335,8 @@ body::before {
 .curse-badge:hover .battle-tip,
 .plague-badge:hover .battle-tip,
 .ignite-badge:hover .battle-tip,
-.possess-badge:hover .battle-tip {
+.possess-badge:hover .battle-tip,
+.karma-badge:hover .battle-tip {
     opacity: 1;
     visibility: visible;
     transform: translateX(-50%) translateY(-4px);
@@ -3295,7 +3304,8 @@ button.mode-card {
     body.battle-active .curse-badge,
     body.battle-active .plague-badge,
     body.battle-active .ignite-badge,
-    body.battle-active .possess-badge {
+    body.battle-active .possess-badge,
+    body.battle-active .karma-badge {
         position: relative;
         width: 22px;
         height: 22px;
@@ -3422,7 +3432,8 @@ button.mode-card {
     body.battle-active .curse-badge.tip-open .battle-tip,
     body.battle-active .plague-badge.tip-open .battle-tip,
     body.battle-active .ignite-badge.tip-open .battle-tip,
-    body.battle-active .possess-badge.tip-open .battle-tip {
+    body.battle-active .possess-badge.tip-open .battle-tip,
+    body.battle-active .karma-badge.tip-open .battle-tip {
         opacity: 1;
         visibility: visible;
         transform: none;
@@ -3640,7 +3651,8 @@ button.mode-card {
     body.battle-active .curse-badge,
     body.battle-active .plague-badge,
     body.battle-active .ignite-badge,
-    body.battle-active .possess-badge {
+    body.battle-active .possess-badge,
+    body.battle-active .karma-badge {
         position: relative;
         width: 22px;
         height: 22px;
@@ -3900,7 +3912,8 @@ button.mode-card {
     body.battle-active .curse-badge:hover .battle-tip,
     body.battle-active .plague-badge:hover .battle-tip,
     body.battle-active .ignite-badge:hover .battle-tip,
-    body.battle-active .possess-badge:hover .battle-tip {
+    body.battle-active .possess-badge:hover .battle-tip,
+    body.battle-active .karma-badge:hover .battle-tip {
         opacity: 0;
         visibility: hidden;
     }
@@ -3916,7 +3929,8 @@ button.mode-card {
     body.battle-active .curse-badge.tip-open .battle-tip,
     body.battle-active .plague-badge.tip-open .battle-tip,
     body.battle-active .ignite-badge.tip-open .battle-tip,
-    body.battle-active .possess-badge.tip-open .battle-tip {
+    body.battle-active .possess-badge.tip-open .battle-tip,
+    body.battle-active .karma-badge.tip-open .battle-tip {
         opacity: 1;
         visibility: visible;
         transform: none;
