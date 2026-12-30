@@ -1846,6 +1846,13 @@ class Game {
       maxMana: this.player.maxMana,
       skillCooldowns: { ...(this.player.skillCooldowns || {}) },
       passiveCooldowns: { ...(this.player.passiveCooldowns || {}) },
+      damage: this.player.damage,
+      critChance: this.player.critChance,
+      critPower: this.player.critPower,
+      dodgeChance: this.player.dodgeChance,
+      blockChance: this.player.blockChance,
+      blockPower: this.player.blockPower,
+      regen: this.player.regen,
     } : null;
     this.startBattle();
   }
@@ -2195,6 +2202,16 @@ class Game {
       this.player.passiveCooldowns = { ...(carry.passiveCooldowns || {}) };
       this.player.lastStandTurns = this.player.getPassiveCooldown('lastStand');
       this.player._skillCdFresh = new Set();
+      for(const key of ['damage', 'critChance', 'critPower', 'dodgeChance', 'blockChance', 'blockPower', 'regen']){
+        if(typeof carry[key] === 'number') this.player[key] = carry[key];
+      }
+      this.player.nativeMods = {
+        critChance: this.player.critChance,
+        critPower: this.player.critPower,
+        dodgeChance: this.player.dodgeChance,
+        blockChance: this.player.blockChance,
+        blockPower: this.player.blockPower,
+      };
     }
     this.ai         = new AIPlayer(aiClassId, { name:aiVar.name, portrait:aiVar.portrait });
     this.renderer   = new UIRenderer(this);
