@@ -49,7 +49,7 @@ window.GAME_CONFIG = {
     vampire: {
       name: 'Вампир', portrait: 'assets/classes/vampire.png', color: '#ff3030',
       desc: 'Живёт за счёт чужой крови. Восстанавливает HP с каждой атаки, уклоняется и регенерирует.',
-      stats:    { maxHp: 200, damage: 17, maxMana: 150 },
+      stats:    { maxHp: 200, damage: 18, maxMana: 150 },
       passives: ['vampAttackHeal', 'vampDodge', 'vampRegen'],
       actives:  ['vampirism', 'lifeSwap'],
     },
@@ -105,7 +105,7 @@ window.GAME_CONFIG = {
     demon: {
       name: 'Демон', portrait: 'assets/classes/demon.png', color: '#ff5a1a',
       desc: 'Пламенный демон. Жжёт врага, воспламеняет ударами, принимает чужой облик, овладевает противником и забирает душу у ослабленного врага.',
-      stats:    { maxHp: 380, damage: 20, maxMana: 300 },
+      stats:    { maxHp: 380, damage: 20, maxMana: 250 },
       passives: ['hellPresence', 'fireSword'],
       actives:  ['mirrorForm', 'possess', 'takeSoul'],
     },
