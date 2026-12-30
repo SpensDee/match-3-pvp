@@ -49,7 +49,7 @@ window.GAME_CONFIG = {
     vampire: {
       name: 'Вампир', portrait: 'assets/classes/vampire.png', color: '#ff3030',
       desc: 'Живёт за счёт чужой крови. Восстанавливает HP с каждой атаки, уклоняется и регенерирует.',
-      stats:    { maxHp: 270, damage: 14, maxMana: 100 },
+      stats:    { maxHp: 200, damage: 17, maxMana: 150 },
       passives: ['vampAttackHeal', 'vampDodge', 'vampRegen'],
       actives:  ['vampirism', 'lifeSwap'],
     },
