@@ -1344,6 +1344,7 @@ class UIRenderer {
       btn.type = 'button';
       btn.className = `skill-btn${skillReady && !skillUsed ? ' ready' : ' not-ready'}`;
       btn.disabled  = !canUse;
+      this._markExecuteSkill(btn, skillId, foe, skillReady, skillUsed);
       btn.innerHTML = `<div class="sk-icon">${icon}</div><span class="sk-cost">💙${manaCost}</span>${cd > 0 ? `<span class="sk-cd">${cd}</span>` : ''}`;
       btn.addEventListener('click', ()=>{ SFX.play('skill'); this.game.useSkill(skillId); });
       const wrap = document.createElement('div');
@@ -1378,6 +1379,7 @@ class UIRenderer {
       btn.type = 'button';
       btn.className = `skill-btn${(interactive ? canUse || (skillReady && !skillUsed) : skillReady) ? ' ready' : ' not-ready'}`;
       btn.disabled  = !canUse;
+      this._markExecuteSkill(btn, skillId, foe, skillReady, skillUsed);
       btn.innerHTML = `<div class="sk-icon">${icon}</div><span class="sk-cost">💙${manaCost}</span>${cd > 0 ? `<span class="sk-cd">${cd}</span>` : ''}`;
       if(interactive) btn.addEventListener('click', ()=>{ SFX.play('skill'); this.game.useSkill(skillId); });
       const wrap = document.createElement('div');
@@ -1386,6 +1388,15 @@ class UIRenderer {
       wrap.prepend(btn);
       el.appendChild(wrap);
     }
+  }
+
+  _markExecuteSkill(btn, skillId, foe, skillReady, skillUsed){
+    if(skillId !== 'takeSoul') return;
+    const threshold = GC.SKILLS.takeSoul?.params?.hpThreshold ?? 0.10;
+    const hpReady = !!(foe?.isAlive && foe.maxHp > 0 && foe.hp <= foe.maxHp * threshold);
+    btn.classList.add('skill-execute');
+    btn.classList.toggle('is-locked', !hpReady);
+    btn.classList.toggle('is-armed', hpReady && skillReady && !skillUsed);
   }
 
   _renderAuras(side, char, interactive){
