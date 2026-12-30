@@ -183,13 +183,18 @@ class Character {
 
   getSkillCooldown(skillId){ return this.skillCooldowns[skillId] || 0; }
 
-  canUseSkill(skillId){
+  canUseSkill(skillId, opponent = null){
     const sk = GC.SKILLS[skillId];
     if(!sk) return false;
     if(skillId === 'mirrorForm' && this.mimicActive) return true;
     if(sk.aura) return !this.auraToggledThisTurn;
     if(this.mana < sk.manaCost) return false;
-    return this.getSkillCooldown(skillId) <= 0;
+    if(this.getSkillCooldown(skillId) > 0) return false;
+    if(sk.action === 'TAKE_SOUL'){
+      if(!opponent?.isAlive || opponent.maxHp <= 0) return false;
+      if(opponent.hp > opponent.maxHp * (sk.params?.hpThreshold ?? 0.10)) return false;
+    }
+    return true;
   }
 
   _applyPassiveStats(passives){
@@ -390,6 +395,32 @@ class Character {
     }
   }
 
+  canReflectDebuff(attacker){
+    return this.reflectTurns > 0 && attacker && attacker !== this;
+  }
+
+  applyPlague(stacks, turns){
+    this.plagueStacks += stacks;
+    this.plagueTurns = turns;
+  }
+
+  applyIgnite(turns, damage){
+    if(!Array.isArray(this.igniteTimers)) this.igniteTimers = [];
+    this.igniteTimers.push(turns);
+    this.igniteStacks = this.igniteTimers.length;
+    this.igniteDamage = damage;
+  }
+
+  applyCurse(turns, hpPercent){
+    const refreshed = !!this.curse;
+    this.curse = { turns, hpPercent, lastTick:0, lastShielded:0, lastReflected:0 };
+    return refreshed;
+  }
+
+  applyStun(turns){
+    this.stunTurns += turns;
+  }
+
   applyDotDamage(amount, attacker = null){
     // DoTs never provoke Knight counter; only rune hits do.
     const dmg = Math.max(0, Math.round(amount));
@@ -511,17 +542,17 @@ class Character {
   chooseSkill(opponent){
     const myPct   = this.hp / this.maxHp;
     const ordered = myPct < 0.45
-      ? ['possess','mirrorForm','vampirism','lifeSwap','holyLight','guardedStrike','auraDefense','manaShield',
+      ? ['takeSoul','possess','mirrorForm','vampirism','lifeSwap','holyLight','guardedStrike','auraDefense','manaShield',
          'divineStun','curse','damageReflect','soulDrain',
          'burnSwords','graveTouch','gemExplosion','armageddon']
-      : ['possess','mirrorForm','burnSwords','graveTouch','armageddon','gemExplosion',
+      : ['takeSoul','possess','mirrorForm','burnSwords','graveTouch','armageddon','gemExplosion',
          'curse','divineStun','damageReflect','soulDrain','vampirism',
          'auraAttack','guardedStrike','manaShield','lifeSwap','holyLight'];
 
     for(const id of ordered){
       if(!this.actives.includes(id)) continue;
       const sk = GC.SKILLS[id];
-      if(!sk || !this.canUseSkill(id)) continue;
+      if(!sk || !this.canUseSkill(id, opponent)) continue;
       if(sk.aura && this.aura === sk.params.aura) continue;
       if(id === 'mirrorForm' && this.mimicActive) continue;
       if(id === 'possess' && this.possessTurns > 0) continue;
@@ -659,20 +690,19 @@ class EffectResolver {
       vampHeal = atk.heal(Math.round(res.damage * GC.PASSIVES.vampAttackHeal.healRatio));
     }
 
+    const reflectedHit = res.reflected > 0;
+    const debuffTarget = reflectedHit && def.canReflectDebuff(atk) ? atk : def;
+
     let plagueApplied = false;
-    if(atk.passives.includes('plagueMark') && res.damage > 0){
+    if(atk.passives.includes('plagueMark') && (res.damage > 0 || reflectedHit)){
       const pm = GC.PASSIVES.plagueMark;
-      def.plagueStacks += count;
-      def.plagueTurns   = pm.turns;
+      debuffTarget.applyPlague(count, pm.turns);
       plagueApplied = true;
     }
 
     let igniteApplied = false;
     if(atk.passives.includes('fireSword') && !res.dodged && Math.random() < GC.PASSIVES.fireSword.igniteChance){
-      if(!Array.isArray(def.igniteTimers)) def.igniteTimers = [];
-      def.igniteTimers.push(GC.PASSIVES.fireSword.turns);
-      def.igniteStacks = def.igniteTimers.length;
-      def.igniteDamage  = atk.damage;
+      debuffTarget.applyIgnite(GC.PASSIVES.fireSword.turns, atk.damage);
       igniteApplied = true;
     }
 
@@ -680,7 +710,9 @@ class EffectResolver {
              dodged:res.dodged, blocked:res.blocked,
              counter:res.counter, counterDamage:res.counterDamage,
              vampHeal, shielded:res.shielded,
-             plagueApplied, igniteApplied, revived: def._revived, reflected: res.reflected, lastStand: def._lastStandUsed };
+             plagueApplied, igniteApplied, debuffReflected: reflectedHit && (plagueApplied || igniteApplied),
+             plagueStacks: debuffTarget.plagueStacks, igniteStacks: debuffTarget.igniteStacks, igniteDamage: debuffTarget.igniteDamage,
+             revived: def._revived, reflected: res.reflected, lastStand: def._lastStandUsed };
   }
 }
 
@@ -691,7 +723,7 @@ class SkillExecutor {
   constructor(resolver){ this.resolver = resolver; }
   execute(skillId, caster, target, board){
     const sk = GC.SKILLS[skillId];
-    if(!sk || !caster.canUseSkill(skillId)) return null;
+    if(!sk || !caster.canUseSkill(skillId, target)) return null;
     if(skillId === 'mirrorForm' && caster.mimicActive){
       caster.leaveMimic();
       return { action:'MIRROR_FORM', reverted:true, formName: GC.CLASSES[caster.classId]?.name || caster.name };
@@ -711,6 +743,17 @@ class SkillExecutor {
       case 'POSSESS': {
         caster.possessTurns = sk.params.turns;
         return { action:'POSSESS', turns: caster.possessTurns };
+      }
+
+      case 'TAKE_SOUL': {
+        const lost = Math.max(0, target.hp);
+        target.hp = 0;
+        target.isAlive = false;
+        target._revived = false;
+        target._lastStandUsed = false;
+        target._undyingPhase = null;
+        caster.totalDmgDealt += lost;
+        return { action:'TAKE_SOUL', damage: lost };
       }
 
       case 'BURN_TYPE': {
@@ -755,8 +798,9 @@ class SkillExecutor {
       }
 
       case 'STUN': {
-        target.stunTurns += sk.params.turns;
-        return { action:'STUN', turns:sk.params.turns };
+        const dest = target.canReflectDebuff(caster) ? caster : target;
+        dest.applyStun(sk.params.turns);
+        return { action:'STUN', turns:sk.params.turns, reflected: dest === caster };
       }
 
       case 'GUARD': {
@@ -778,13 +822,9 @@ class SkillExecutor {
 
       case 'CURSE': {
         const { turns, hpPercent } = sk.params;
-        if(!target.curse){
-          target.curse = { turns, hpPercent, lastTick:0, lastShielded:0, lastReflected:0 };
-        } else {
-          target.curse.turns      = turns;
-          target.curse.hpPercent += hpPercent;
-        }
-        return { action:'CURSE', turns, hpPercent, stacked: target.curse.hpPercent > hpPercent };
+        const dest = target.canReflectDebuff(caster) ? caster : target;
+        const refreshed = dest.applyCurse(turns, hpPercent);
+        return { action:'CURSE', turns, hpPercent, refreshed, reflected: dest === caster };
       }
 
       case 'DAMAGE_REFLECT': {
@@ -1236,7 +1276,7 @@ class UIRenderer {
     if(shieldEl){ shieldEl.style.display = char.manaShieldTurns > 0 ? 'flex' : 'none'; shieldEl.innerHTML = statusBadgeHtml('🔮', 'Щит маны', char.manaShieldTurns, 0, 'Входящий урон поглощается маной вместо HP.'); }
 
     const reflectEl = document.getElementById(`${side}-reflect`);
-    if(reflectEl){ reflectEl.style.display = char.reflectTurns > 0 ? 'flex' : 'none'; reflectEl.innerHTML = statusBadgeHtml('🪞', 'Отражение', char.reflectTurns, 0, 'Входящий урон отражается обратно.'); }
+    if(reflectEl){ reflectEl.style.display = char.reflectTurns > 0 ? 'flex' : 'none'; reflectEl.innerHTML = statusBadgeHtml('🪞', 'Отражение', char.reflectTurns, 0, 'Входящий урон и дебафы отражаются обратно.'); }
 
     const curseEl = document.getElementById(`${side}-curse`);
     if(curseEl){
@@ -1293,14 +1333,16 @@ class UIRenderer {
       const hasMana = char.mana >= manaCost;
       const skillUsed = this.game._usedSkillsThisTurn.has(skillId) && !reverting;
       const cd = reverting ? 0 : char.getSkillCooldown(skillId);
-      const canUse  = hasMana && !skillUsed && cd <= 0 && this.game._humanSide() === 'player' && !this.game.animating && char.stunTurns === 0 && !this.game.autoBattle && !(skillId === 'possess' && this.game.mode === 'online');
+      const foe = this.game.ai;
+      const skillReady = char.canUseSkill(skillId, foe) || reverting;
+      const canUse  = skillReady && !skillUsed && this.game._humanSide() === 'player' && !this.game.animating && char.stunTurns === 0 && !this.game.autoBattle && !(skillId === 'possess' && this.game.mode === 'online');
       const label   = reverting ? '🔥 Вернуть облик' : sk.name;
       const parts   = label.split(' ');
       const icon    = parts.length > 1 ? parts[0] : '✨';
       const name    = parts.length > 1 ? parts.slice(1).join(' ') : label;
       const btn     = document.createElement('button');
       btn.type = 'button';
-      btn.className = `skill-btn${hasMana && !skillUsed && cd <= 0 ? ' ready' : ' not-ready'}`;
+      btn.className = `skill-btn${skillReady && !skillUsed ? ' ready' : ' not-ready'}`;
       btn.disabled  = !canUse;
       btn.innerHTML = `<div class="sk-icon">${icon}</div><span class="sk-cost">💙${manaCost}</span>${cd > 0 ? `<span class="sk-cd">${cd}</span>` : ''}`;
       btn.addEventListener('click', ()=>{ SFX.play('skill'); this.game.useSkill(skillId); });
@@ -1325,14 +1367,16 @@ class UIRenderer {
       const cd = reverting ? 0 : char.getSkillCooldown(skillId);
       const interactive = this.game._humanSide() === 'ai';
       const skillUsed = this.game._usedSkillsThisTurn.has(skillId) && !reverting;
-      const canUse = interactive && hasMana && !skillUsed && cd <= 0 && !this.game.animating && char.stunTurns === 0 && !this.game.autoBattle && !(skillId === 'possess' && this.game.mode === 'online');
+      const foe = this.game.player;
+      const skillReady = char.canUseSkill(skillId, foe) || reverting;
+      const canUse = interactive && skillReady && !skillUsed && !this.game.animating && char.stunTurns === 0 && !this.game.autoBattle && !(skillId === 'possess' && this.game.mode === 'online');
       const label   = reverting ? '🔥 Вернуть облик' : sk.name;
       const parts   = label.split(' ');
       const icon    = parts.length > 1 ? parts[0] : '✨';
       const name    = parts.length > 1 ? parts.slice(1).join(' ') : label;
       const btn     = document.createElement('button');
       btn.type = 'button';
-      btn.className = `skill-btn${(interactive ? canUse || (hasMana && cd <= 0 && !skillUsed) : hasMana && cd <= 0) ? ' ready' : ' not-ready'}`;
+      btn.className = `skill-btn${(interactive ? canUse || (skillReady && !skillUsed) : skillReady) ? ' ready' : ' not-ready'}`;
       btn.disabled  = !canUse;
       btn.innerHTML = `<div class="sk-icon">${icon}</div><span class="sk-cost">💙${manaCost}</span>${cd > 0 ? `<span class="sk-cd">${cd}</span>` : ''}`;
       if(interactive) btn.addEventListener('click', ()=>{ SFX.play('skill'); this.game.useSkill(skillId); });
@@ -2387,7 +2431,7 @@ class Game {
     const target = side === 'player' ? this.ai : this.player;
     if(caster.stunTurns > 0) return;
     const sk = GC.SKILLS[skillId];
-    if(!sk || !caster.actives.includes(skillId) || !caster.canUseSkill(skillId)) return;
+    if(!sk || !caster.actives.includes(skillId) || !caster.canUseSkill(skillId, target)) return;
     if(skillId === 'possess' && this.mode === 'online') return;
     const reverting = skillId === 'mirrorForm' && caster.mimicActive;
     if(!sk.aura && this._usedSkillsThisTurn.has(skillId) && !reverting) return;
@@ -2471,8 +2515,8 @@ class Game {
         break;
 
       case 'STUN':
-        this.renderer.log(`⚡ ${dName} оглушён на ${result.turns} хода!`, 'stun');
-        this.renderer.float('💤 ОГЛУШЕНИЕ', dSide, 'skill');
+        this.renderer.log(`⚡ ${result.reflected ? aName : dName} оглушён на ${result.turns} хода!${result.reflected ? ' · отражено' : ''}`, 'stun');
+        this.renderer.float('💤 ОГЛУШЕНИЕ', result.reflected ? aSide : dSide, 'skill');
         break;
 
       case 'MIRROR_FORM':
@@ -2488,6 +2532,11 @@ class Game {
       case 'POSSESS':
         this.renderer.log(`😈 ${aName} овладевает противником на ${turnsLabel(result.turns)}`, 'skill');
         this.renderer.float(`😈 ОДЕРЖИМОСТЬ`, aSide, 'skill');
+        break;
+
+      case 'TAKE_SOUL':
+        this.renderer.log(`☠️ ${aName} забирает душу ${dName}!`, 'skill');
+        this.renderer.float('☠️ ДУША', dSide, 'damage');
         break;
 
       case 'GUARD':
@@ -2513,14 +2562,17 @@ class Game {
         this.renderer.float(`🔮 ЩИТМАНЫ`, aSide, 'mana');
         break;
 
-      case 'CURSE':
-        if(result.stacked){
-          this.renderer.log(`🩻 Проклятье усилено! ${Math.round(result.hpPercent*100)}%→${Math.round((result.hpPercent*2)*100)}%/ход, ${result.turns} хода`, 'skill');
+      case 'CURSE': {
+        const cursedName = result.reflected ? aName : dName;
+        const cursedSide = result.reflected ? aSide : dSide;
+        if(result.refreshed){
+          this.renderer.log(`🩻 Проклятье обновлено: ${cursedName}, ${result.turns} хода (−${Math.round(result.hpPercent*100)}% HP/ход)${result.reflected ? ' · отражено' : ''}`, 'skill');
         } else {
-          this.renderer.log(`🩻 ${dName} проклят на ${result.turns} хода (−${Math.round(result.hpPercent*100)}% HP/ход)!`, 'skill');
+          this.renderer.log(`🩻 ${cursedName} проклят на ${result.turns} хода (−${Math.round(result.hpPercent*100)}% HP/ход)!${result.reflected ? ' · отражено' : ''}`, 'skill');
         }
-        this.renderer.float(`🩻 ПРОКЛЯТЬЕ`, dSide, 'skill');
+        this.renderer.float(`🩻 ПРОКЛЯТЬЕ`, cursedSide, 'skill');
         break;
+      }
 
       case 'DAMAGE_REFLECT':
         this.renderer.log(`🪞 Отражение активно на ${result.turns} хода!`, 'armor');
@@ -3017,15 +3069,17 @@ class Game {
             SFX.play('heal');
           }
           if(r.plagueApplied){
-            const defChar = dSide==='ai' ? this.ai : this.player;
-            this.renderer.log(`🦠 Чума! ${dName} ×${defChar.plagueStacks} стак (${GC.PASSIVES.plagueMark.turns} ходов)`, 'skill');
-            this.renderer.float(`🦠×${defChar.plagueStacks}`, dSide, 'skill');
+            const plagueSide = r.debuffReflected ? aSide : dSide;
+            const plagueName = r.debuffReflected ? aName : dName;
+            this.renderer.log(`🦠 Чума! ${plagueName} ×${r.plagueStacks} стак (${GC.PASSIVES.plagueMark.turns} ходов)${r.debuffReflected ? ' · отражено' : ''}`, 'skill');
+            this.renderer.float(`🦠×${r.plagueStacks}`, plagueSide, 'skill');
             SFX.play('curse');
           }
           if(r.igniteApplied){
-            const defChar = dSide==='ai' ? this.ai : this.player;
-            this.renderer.log(`🔥 Воспламенение! ${dName} ×${defChar.igniteStacks} на ${GC.PASSIVES.fireSword.turns} хода (−${defChar.igniteDamage} за стак)`, 'skill');
-            this.renderer.float(`🔥×${defChar.igniteStacks}`, dSide, 'skill');
+            const igniteSide = r.debuffReflected ? aSide : dSide;
+            const igniteName = r.debuffReflected ? aName : dName;
+            this.renderer.log(`🔥 Воспламенение! ${igniteName} ×${r.igniteStacks} на ${GC.PASSIVES.fireSword.turns} хода (−${r.igniteDamage} за стак)${r.debuffReflected ? ' · отражено' : ''}`, 'skill');
+            this.renderer.float(`🔥×${r.igniteStacks}`, igniteSide, 'skill');
             SFX.play('curse');
           }
           if(r.revived){

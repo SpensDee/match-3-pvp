@@ -80,7 +80,7 @@ window.GAME_CONFIG = {
 
     warlock: {
       name: 'Чернокнижник', portrait: 'assets/classes/warlock.png', color: '#40e0b0',
-      desc: 'Повелитель тёмной магии. Боль питает его силу — каждый удар наполняет ману.',
+      desc: 'Повелитель тёмной магии. Боль питает его силу, забирает силу у врага и обращает против него же.',
       stats:    { maxHp: 280, damage: 13, maxMana: 110 },
       passives: ['painFueled'],
       actives:  ['curse', 'damageReflect', 'soulDrain'],
@@ -104,10 +104,10 @@ window.GAME_CONFIG = {
 
     demon: {
       name: 'Демон', portrait: 'assets/classes/demon.png', color: '#ff5a1a',
-      desc: 'Пламенный демон. Жжёт врага, воспламеняет ударами, принимает чужой облик и может овладеть противником.',
+      desc: 'Пламенный демон. Жжёт врага, воспламеняет ударами, принимает чужой облик, овладевает противником и забирает душу у ослабленного врага.',
       stats:    { maxHp: 380, damage: 20, maxMana: 300 },
       passives: ['hellPresence', 'fireSword'],
-      actives:  ['mirrorForm', 'possess'],
+      actives:  ['mirrorForm', 'possess', 'takeSoul'],
     },
 
   },
@@ -272,6 +272,13 @@ window.GAME_CONFIG = {
       params: { turns: 3 },
       cooldown: 6,
     },
+    takeSoul: {
+      name: '☠️ Забрать душу', selectIcon: '☠️', manaCost: 60,
+      desc: 'Можно применить, только если у противника 10% HP или меньше. Убивает его без возможности воскрешения или спасения.',
+      action: 'TAKE_SOUL',
+      params: { hpThreshold: 0.10 },
+      cooldown: 0,
+    },
 
     // ── Берсерк ──
     burnSwords: {
@@ -343,24 +350,24 @@ window.GAME_CONFIG = {
     // ── Чернокнижник ──
     curse: {
       name: '🩻 Проклятье', manaCost: 30,
-      desc: 'Наноссит урон равный 10% HP врага в течении 4 ходов . Повторное наложение обновляет таймер и суммирует %',
+      desc: 'Проклятие наносит урон равный 10% HP врага в течении 4 ходов. Повторное наложение обновляет таймер',
       action: 'CURSE',
       params: { turns: 4, hpPercent: 0.1 },
       cooldown: 0,
     },
     damageReflect: {
       name: '🪞 Отражение', manaCost: 65,
-      desc: 'На 3 хода отражает весь входящий урон обратно без повреждений для себя',
+      desc: 'На 3 хода отражает весь входящий урон и дебафы обратно на противника без повреждений для себя',
       action: 'DAMAGE_REFLECT',
       params: { turns: 3 },
       cooldown: 6,
     },
     soulDrain: {
       name: '💀 Вытягивание души', manaCost: 55,
-      desc: 'Забирает у врага 10% всех ресурсов и характеристик',
+      desc: 'Забирает у врага 10% всех ресурсов и характеристик на весь бой, стакается бесконечно',
       action: 'SOUL_DRAIN',
       params: {},
-      cooldown: 0,
+      cooldown: 1,
     },
 
     // ── Маг ──
